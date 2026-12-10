@@ -496,6 +496,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .nav-btn.active { color: var(--sky); background: var(--sky-soft); }
 .nav-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
 .nav-ico { font-size: 19px; line-height: 1.15; }
+.nav-btn > span:last-child { white-space: nowrap; }
 
 /* ---------- 토스트 ---------- */
 .toast {
