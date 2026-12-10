@@ -105,7 +105,7 @@
           net[t.to] += t.amount;
         });
         s.balances.forEach(function (b) {
-          near(net[b.name] + b.balance, 0, 2, b.name + " 정산 후 잔액");
+          near(net[b.name], b.balance, 1, b.name + " 받은 돈과 차액");
         });
       }
     },

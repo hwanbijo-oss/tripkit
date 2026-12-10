@@ -73,14 +73,16 @@
 
   function formatInt(value, maxDigits) {
     var n = toNumber(value);
-    var rounded = Math.round(n * 100) / 100;
-    try {
-      return rounded.toLocaleString("ko-KR", {
-        maximumFractionDigits: typeof maxDigits === "number" ? maxDigits : 0
-      });
-    } catch (e) {
-      return String(rounded);
+    var digits = typeof maxDigits === "number" ? Math.max(0, Math.min(6, maxDigits)) : 0;
+    var factor = Math.pow(10, digits);
+    var rounded = Math.round(n * factor) / factor;
+    var negative = rounded < 0;
+    var text = Math.abs(rounded).toFixed(digits);
+    if (digits > 0 && text.indexOf(".") !== -1) {
+      text = text.replace(/0+$/, "").replace(/\.$/, "");
     }
+    text = text.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return (negative ? "-" : "") + text;
   }
 
   function formatWon(amount) {
