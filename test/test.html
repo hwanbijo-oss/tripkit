@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트립킷 테스트</title>
+<style>
+  body { margin: 0; padding: 20px; background: #0b111a; color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; font-size: 12.5px; color: #94a3b8; }
+  #summary { font-size: 15px; font-weight: 800; padding: 12px 14px; border-radius: 12px; margin-bottom: 14px; }
+  #summary.pass { background: rgba(45, 212, 191, 0.16); color: #2dd4bf; }
+  #summary.fail { background: rgba(248, 113, 113, 0.18); color: #f87171; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { padding: 9px 11px; border-radius: 10px; background: #131c29; margin-bottom: 6px; font-size: 13px; }
+  li.fail-item { background: rgba(248, 113, 113, 0.14); }
+  .mark { font-weight: 800; margin-right: 6px; }
+  .pass .mark { color: #2dd4bf; }
+  li .why { display: block; margin-top: 4px; font-size: 12px; color: #fca5a5; }
+</style>
+</head>
+<body>
+<h1>트립킷 테스트</h1>
+<p class="sub">calc.js 계산 로직을 브라우저에서 검증합니다. 결과는 window.__TRIPKIT_TEST_RESULT__ 에도 기록됩니다.</p>
+<div id="summary">실행 중…</div>
+<ul id="list"></ul>
+
+<script src="../calc.js"></script>
+<script src="./tests.js"></script>
+<script>
+(function () {
+  "use strict";
+  var calc = window.TripKitCalc;
+  var tests = window.TRIPKIT_TESTS || [];
+  var list = document.getElementById("list");
+  var summary = document.getElementById("summary");
+  var passed = 0;
+  var failures = [];
+
+  tests.forEach(function (test) {
+    var li = document.createElement("li");
+    var mark = document.createElement("span");
+    mark.className = "mark";
+    li.appendChild(mark);
+    li.appendChild(document.createTextNode(test.name));
+    try {
+      test.run(calc);
+      passed += 1;
+      mark.textContent = "✓";
+      li.className = "pass-item";
+    } catch (error) {
+      mark.textContent = "✗";
+      li.className = "fail-item";
+      var why = document.createElement("span");
+      why.className = "why";
+      why.textContent = (error && error.message) || String(error);
+      li.appendChild(why);
+      failures.push({ name: test.name, message: (error && error.message) || String(error) });
+    }
+    list.appendChild(li);
+  });
+
+  var failed = tests.length - passed;
+  summary.className = failed ? "fail" : "pass";
+  summary.textContent =
+    "트립킷 테스트: " + passed + "통과 · " + failed + "실패 (총 " + tests.length + ")";
+
+  window.__TRIPKIT_TEST_RESULT__ = {
+    total: tests.length,
+    passed: passed,
+    failed: failed,
+    failures: failures
+  };
+})();
+</script>
+</body>
+</html>

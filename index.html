@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>트립킷 TripKit · 여행 올인원</title>
+<meta name="description" content="여행 올인원 웹앱 — 1/N 정산, 30초 코스, 수하물·면세 한도까지 한 화면에서.">
+<meta name="theme-color" content="#0c4a6e">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="트립킷">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="top-row">
+      <h1 class="brand">✈️ 트립킷</h1>
+      <span class="pass-tag">TRIPKIT</span>
+    </div>
+    <p class="top-sub">1/N 정산 · 30초 코스 · 수하물·면세 한도까지 한 번에</p>
+    <p class="net-pill" id="netPill" hidden>오프라인 · 저장된 화면으로 보는 중</p>
+  </header>
+
+  <main class="main">
+    <!-- 1. 1/N 정산 -->
+    <section class="panel active" id="panel-split" role="tabpanel" aria-labelledby="tab-split" tabindex="-1">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">👥 여행 멤버</h2>
+          <span class="pill" id="memberCount">0명</span>
+        </div>
+        <ul class="chips" id="memberChips" aria-label="여행 멤버 목록"></ul>
+        <form class="inline-form" id="memberForm" autocomplete="off">
+          <label class="sr-only" for="memberInput">멤버 이름</label>
+          <input class="input" id="memberInput" type="text" maxlength="12" placeholder="이름 추가 (예: 지훈)" enterkeyhint="done">
+          <button class="btn ghost" type="submit">추가</button>
+        </form>
+        <p class="hint">이름을 누르면 목록에서 뺄 수 있어요. 3~4명이면 가장 편해요.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">💸 지출 적기</h2>
+          <span class="pill mint" id="ratePill">₩</span>
+        </div>
+        <form id="expenseForm" autocomplete="off">
+          <div class="field">
+            <label class="label" for="expenseTitle">무엇에 썼나요?</label>
+            <input class="input" id="expenseTitle" type="text" maxlength="40" placeholder="예: 라멘, 택시, 숙소" enterkeyhint="next" required>
+          </div>
+          <div class="field">
+            <label class="label" for="expenseAmount">금액</label>
+            <div class="three-col">
+              <input class="input" id="expenseAmount" type="number" inputmode="decimal" min="1" step="any" placeholder="0" required>
+              <select class="select" id="expenseCurrency" aria-label="통화">
+                <option value="KRW">원 ₩</option>
+                <option value="JPY">엔 ¥</option>
+                <option value="USD">달러 $</option>
+              </select>
+              <select class="select" id="expensePayer" aria-label="결제한 사람"></select>
+            </div>
+          </div>
+          <button class="btn primary" type="submit">지출 추가</button>
+        </form>
+      </div>
+
+      <details class="card rates-card" id="ratesCard">
+        <summary class="card-head summary-head">
+          <h2 class="card-title">💱 환율 직접 조정</h2>
+          <span class="pill" id="ratePillSub">₩</span>
+        </summary>
+        <div class="two-col">
+          <div class="field">
+            <label class="label" for="rateJpy">¥100 당 원화</label>
+            <input class="input" id="rateJpy" type="number" inputmode="decimal" min="1" step="0.1" value="920">
+          </div>
+          <div class="field">
+            <label class="label" for="rateUsd">$1 당 원화</label>
+            <input class="input" id="rateUsd" type="number" inputmode="decimal" min="1" step="1" value="1380">
+          </div>
+        </div>
+        <button class="btn ghost" id="rateReset" type="button">기본 환율로 되돌리기</button>
+        <p class="hint">여행 중 실제 환율로 바꿔 쓰세요. 저장한 값은 이 기기에만 남아요.</p>
+      </details>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">🧾 1/N 정산 결과</h2>
+          <span class="pill" id="totalPill">아직 지출 없음</span>
+        </div>
+        <div class="settle-box" id="settleBox" aria-live="polite"></div>
+        <div class="btn-row">
+          <button class="btn primary" id="copyBtn" type="button">정산 결과 복사</button>
+          <button class="btn ghost" id="clearBtn" type="button">전체 지우기</button>
+        </div>
+        <details class="share-preview">
+          <summary>공유 문구 미리 보기</summary>
+          <pre class="share-text" id="shareText"></pre>
+        </details>
+        <ul class="exp-list" id="expenseList" aria-label="지출 내역"></ul>
+      </div>
+    </section>
+
+    <!-- 2. 30초 코스 -->
+    <section class="panel" id="panel-course" role="tabpanel" aria-labelledby="tab-course" tabindex="-1">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">🗺️ 30초 여행 코스</h2>
+          <span class="pill" id="courseSpan">당일</span>
+        </div>
+        <p class="label" id="cityLabel">어디로 가시나요?</p>
+        <div class="chips" id="cityChips" role="group" aria-labelledby="cityLabel"></div>
+        <p class="label" id="styleLabel">여행 스타일</p>
+        <div class="chips" id="styleChips" role="group" aria-labelledby="styleLabel"></div>
+        <div class="course-head">
+          <span class="hint" id="courseNote"></span>
+          <span class="pill mint" id="courseProgress">0 / 0</span>
+        </div>
+        <div class="progress" aria-hidden="true"><div class="progress-fill" id="courseBar"></div></div>
+        <ul class="stop-list" id="courseList"></ul>
+        <p class="hint">장소를 누르면 방문 체크, ‘지도’를 누르면 길찾기가 열려요.</p>
+      </div>
+    </section>
+
+    <!-- 3. 수하물 & 면세 -->
+    <section class="panel" id="panel-bag" role="tabpanel" aria-labelledby="tab-bag" tabindex="-1">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">🧳 항공사 수하물</h2>
+          <span class="pill">출발 전 10초</span>
+        </div>
+        <div class="chips" id="airChips" role="group" aria-label="항공사 선택"></div>
+        <div class="rule-grid" id="airInfo"></div>
+        <p class="hint">운임·노선별로 다를 수 있어요. 예약 후 항공사 공지로 한 번 더 확인하세요.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">🛍️ 면세 한도</h2>
+          <span class="pill mint">기본 $800</span>
+        </div>
+        <div class="field">
+          <label class="label" for="dutySpent">면세점 구매액 ($)</label>
+          <input class="input" id="dutySpent" type="number" inputmode="decimal" min="0" step="1" value="420" placeholder="0">
+        </div>
+        <div class="duty-status ok" id="dutyStatus" aria-live="polite"></div>
+        <p class="hint">술 2병(2L·$400 이하)·담배 200개비·향수 100ml는 $800과 별도로 면세예요. 초과분은 자진신고 대상이에요.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">✅ 출발 전 필수 체크</h2>
+          <span class="pill" id="checkProgress">0 / 0</span>
+        </div>
+        <ul class="check-list" id="checkList"></ul>
+        <button class="btn ghost" id="checkReset" type="button">체크 초기화</button>
+      </div>
+
+      <p class="foot-note">트립킷은 모든 기록을 이 기기(브라우저 저장소)에만 저장해요. 서버로 보내지 않습니다.</p>
+    </section>
+  </main>
+
+  <nav class="nav" role="tablist" aria-label="주요 기능">
+    <button class="nav-btn active" id="tab-split" role="tab" aria-selected="true" aria-controls="panel-split" data-panel="split" tabindex="0">
+      <span class="nav-ico" aria-hidden="true">💸</span><span>1/N 정산</span>
+    </button>
+    <button class="nav-btn" id="tab-course" role="tab" aria-selected="false" aria-controls="panel-course" data-panel="course" tabindex="-1">
+      <span class="nav-ico" aria-hidden="true">🗺️</span><span>30초 코스</span>
+    </button>
+    <button class="nav-btn" id="tab-bag" role="tab" aria-selected="false" aria-controls="panel-bag" data-panel="bag" tabindex="-1">
+      <span class="nav-ico" aria-hidden="true">🧳</span><span>수하물·면세</span>
+    </button>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="./calc.js" defer></script>
+<script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+{
+  "name": "트립킷 TripKit · 여행 올인원",
+  "short_name": "트립킷",
+  "description": "1/N 정산, 30초 여행 코스, 수하물·면세 한도까지 한 화면에서.",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0c4a6e",
+  "categories": ["travel", "utilities", "productivity"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "1/N 정산",
+      "url": "./#split"
+    },
+    {
+      "name": "30초 코스",
+      "url": "./#course"
+    },
+    {
+      "name": "수하물·면세",
+      "url": "./#bag"
+    }
+  ]
+}
