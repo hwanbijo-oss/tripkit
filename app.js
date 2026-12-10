@@ -15,7 +15,8 @@
     stops: "tripkit.stops.v1",
     checks: "tripkit.checks.v1",
     duty: "tripkit.duty.v1",
-    panel: "tripkit.panel.v1"
+    panel: "tripkit.panel.v1",
+    lastEntry: "tripkit.lastEntry.v1"
   };
 
   var DEFAULT_MEMBERS = ["나", "친구 1", "친구 2"];
@@ -411,6 +412,7 @@
         currency: $("expenseCurrency").value,
         payer: payer
       });
+      writeJSON(KEYS.lastEntry, { currency: $("expenseCurrency").value, payer: payer });
       saveLedger();
       renderSettlement();
 
@@ -881,6 +883,15 @@
     setupServiceWorker();
 
     renderAll();
+
+    // 지난번에 쓴 통화와 결제자를 그대로 켜 둔다 (여행 중 반복 입력 편의)
+    var last = readJSON(KEYS.lastEntry, null);
+    if (last && typeof last === "object") {
+      if (Calc.isCurrency(last.currency)) $("expenseCurrency").value = last.currency;
+      if (typeof last.payer === "string" && state.members.indexOf(last.payer) !== -1) {
+        $("expensePayer").value = last.payer;
+      }
+    }
 
     var fromHash = (window.location.hash || "").replace("#", "");
     var savedPanel = readJSON(KEYS.panel, "split");
