@@ -1,7 +1,7 @@
 /* 트립킷 서비스 워커 — 앱 셸을 저장해 지하철·기내에서도 열린다.
    화면(navigation)은 네트워크 우선(새 버전이 바로 반영), 나머지는 저장본 먼저. */
 
-var CACHE = "tripkit-v1";
+var CACHE = "tripkit-v2";
 var ASSETS = [
   "./",
   "./index.html",

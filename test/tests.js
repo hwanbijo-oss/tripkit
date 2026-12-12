@@ -179,6 +179,93 @@
         eq(calc.formatMoney(120, "USD"), "$120", "달러");
         eq(calc.formatMoney(12000, "KRW"), "12,000원", "원");
         eq(calc.formatWon(41400), "41,400원", "formatWon");
+        eq(calc.formatMoney(800.5, "USD"), "$800.5", "소수 달러");
+      }
+    },
+
+    /* ---- P1 회귀 테스트 (2026-12-12 100회 점검 F1~F5) ---- */
+    {
+      name: "[F5] 1e5 같은 지수 표기를 숫자로 오해하지 않는다",
+      run: function (calc) {
+        eq(calc.toNumber("1e5"), 0, "1e5");
+        eq(calc.toNumber("1E5"), 0, "1E5");
+        eq(calc.toNumber("5e"), 0, "5e");
+        eq(calc.toNumber("12abc"), 0, "12abc");
+        eq(calc.toNumber("1.2.3"), 0, "점 두 개");
+        eq(calc.toNumber("1,200"), 1200, "쉼표");
+        eq(calc.toNumber("₩12,000"), 12000, "원 기호");
+        eq(calc.toNumber("4500엔"), 4500, "엔 단위");
+        eq(calc.toNumber("$50"), 50, "달러 기호");
+        eq(calc.toNumber("0.5"), 0.5, "소수");
+        eq(calc.toNumber(""), 0, "빈 값");
+        eq(calc.toNumber("  "), 0, "공백");
+        eq(calc.isPlainNumber("1e5"), false, "isPlainNumber 1e5");
+        eq(calc.isPlainNumber("12000"), true, "isPlainNumber 12000");
+        eq(calc.isPlainNumber("1,200"), true, "isPlainNumber 쉼표");
+
+        var s = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "커피", amount: "1e5", currency: "KRW", payer: "나" }],
+          calc.DEFAULT_RATES
+        );
+        eq(s.total, 0, "지수 표기 지출은 정산에 들어가지 않는다");
+        eq(s.count, 0, "포함된 지출");
+      }
+    },
+    {
+      name: "[F4] 면세 800.5달러는 0.5달러 초과로 정확히 표시한다",
+      run: function (calc) {
+        var s = calc.dutyStatus(800.5, 800);
+        eq(s.spent, 800.5, "구매 금액");
+        eq(s.over, 0.5, "초과 금액");
+        eq(s.remaining, 0, "남은 한도");
+        eq(calc.formatMoney(s.over, "USD"), "$0.5", "초과 표시");
+        eq(calc.formatMoney(s.spent, "USD"), "$800.5", "구매 표시");
+
+        var just = calc.dutyStatus(800.01, 800);
+        eq(calc.formatMoney(just.over, "USD"), "$0.01", "1센트 초과");
+
+        var under = calc.dutyStatus(799.95, 800);
+        eq(calc.formatMoney(under.remaining, "USD"), "$0.05", "남은 5센트");
+        eq(under.over, 0, "초과 없음");
+
+        eq(calc.formatMoney(calc.dutyStatus(920, 800).over, "USD"), "$120", "정수 초과는 그대로");
+      }
+    },
+    {
+      name: "[F3] 환율 빈 칸·0은 기본 환율로 계산하고 그 값을 함께 알린다",
+      run: function (calc) {
+        var empty = calc.ratesFromInputs("", "");
+        eq(empty.rates.JPY, calc.DEFAULT_RATES.JPY, "빈 값 JPY");
+        eq(empty.rates.USD, calc.DEFAULT_RATES.USD, "빈 값 USD");
+        eq(empty.fallback.jpy, true, "JPY 기본값 사용");
+        eq(empty.fallback.usd, true, "USD 기본값 사용");
+        eq(empty.shown.jpy, 920, "칸에 되돌릴 ¥100 값");
+        eq(empty.shown.usd, 1380, "칸에 되돌릴 $1 값");
+        eq(calc.toKrw(1000, "JPY", empty.rates), 9200, "계산도 920원 기준");
+
+        var zero = calc.ratesFromInputs("0", "0");
+        eq(zero.fallback.jpy, true, "0도 기본값");
+        eq(zero.rates.JPY, calc.DEFAULT_RATES.JPY, "0 JPY 계산");
+        eq(zero.rates.USD, calc.DEFAULT_RATES.USD, "0 USD 계산");
+
+        var text = calc.ratesFromInputs("abc", "1e5");
+        eq(text.fallback.jpy, true, "문자 JPY");
+        eq(text.fallback.usd, true, "지수 USD");
+
+        var custom = calc.ratesFromInputs("1000", "1400");
+        eq(custom.fallback.jpy, false, "직접 입력");
+        eq(custom.rates.JPY, 10, "¥100=1000원");
+        eq(custom.rates.USD, 1400, "$1=1400원");
+        eq(custom.shown.jpy, 1000, "칸 값 유지");
+        eq(custom.shown.usd, 1400, "칸 값 유지(달러)");
+      }
+    },
+    {
+      name: "[F1] 배너는 오프라인일 때만 보여 줄 상태가 된다",
+      run: function (calc) {
+        eq(calc.shouldShowOfflineBanner(false), true, "오프라인");
+        eq(calc.shouldShowOfflineBanner(true), false, "온라인");
       }
     },
     {

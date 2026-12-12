@@ -85,6 +85,7 @@
           </div>
         </div>
         <button class="btn ghost" id="rateReset" type="button">기본 환율로 되돌리기</button>
+        <p class="hint rate-hint" id="rateHint" hidden></p>
         <p class="hint">여행 중 실제 환율로 바꿔 쓰세요. 저장한 값은 이 기기에만 남아요.</p>
       </details>
 
@@ -146,7 +147,7 @@
         </div>
         <div class="field">
           <label class="label" for="dutySpent">면세점 구매액 ($)</label>
-          <input class="input" id="dutySpent" type="number" inputmode="decimal" min="0" step="1" value="420" placeholder="0">
+          <input class="input" id="dutySpent" type="number" inputmode="decimal" min="0" step="0.01" value="420" placeholder="0">
         </div>
         <div class="duty-status ok" id="dutyStatus" aria-live="polite"></div>
         <p class="hint">술 2병(2L·$400 이하)·담배 200개비·향수 100ml는 $800과 별도로 면세예요. 초과분은 자진신고 대상이에요.</p>

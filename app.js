@@ -82,6 +82,19 @@
     return d.getFullYear() + "." + mm + "." + dd;
   }
 
+  /* ---------------- 두 번 누르기 방지 ---------------- */
+  /* 모바일에서 같은 항목을 빠르게 두 번 누르면 클릭이 두 번 들어와
+     체크가 켜졌다가 곧바로 꺼진다. 같은 항목은 짧은 시간 안의 두 번째 누름을 무시한다. */
+  var TAP_GUARD_MS = 400;
+  var lastTap = Object.create(null);
+
+  function tapAllowed(key) {
+    var now = Date.now();
+    if (lastTap[key] && now - lastTap[key] < TAP_GUARD_MS) return false;
+    lastTap[key] = now;
+    return true;
+  }
+
   /* ---------------- 상태 ---------------- */
   var state = {
     members: Calc.normalizeMembers(readJSON(KEYS.members, DEFAULT_MEMBERS)),
@@ -382,11 +395,17 @@
       var titleInput = $("expenseTitle");
       var amountInput = $("expenseAmount");
       var title = titleInput.value.trim();
-      var amount = Calc.toNumber(amountInput.value);
+      var rawAmount = amountInput.value.trim();
+      var amount = Calc.toNumber(rawAmount);
 
       if (!title) {
         titleInput.focus();
         toast("무엇에 썼는지 적어주세요.");
+        return;
+      }
+      if (rawAmount && !Calc.isPlainNumber(rawAmount)) {
+        amountInput.focus();
+        toast("금액은 숫자로만 적어주세요. (예: 12000)");
         return;
       }
       if (!(amount > 0)) {
@@ -538,31 +557,68 @@
     $("rateUsd").value = String(Math.round(state.rates.USD));
     $("ratePillSub").textContent = rateText(state.rates);
     $("ratePill").textContent = "¥100 " + Calc.formatInt(state.rates.JPY * 100) + "원";
+    renderRateFallback({ jpy: false, usd: false });
+  }
+
+  function rateFallbackNotice(fallback) {
+    var parts = [];
+    if (fallback.jpy) parts.push("¥100 " + Calc.formatWon(Calc.DEFAULT_RATES.JPY * 100));
+    if (fallback.usd) parts.push("$1 " + Calc.formatWon(Calc.DEFAULT_RATES.USD));
+    if (!parts.length) return "";
+    return "빈 칸·0은 기본 환율(" + parts.join(" · ") + ")로 계산해요.";
+  }
+
+  function renderRateFallback(fallback) {
+    var hint = $("rateHint");
+    if (!hint) return;
+    var message = rateFallbackNotice(fallback);
+    hint.textContent = message;
+    hint.hidden = !message;
   }
 
   function setupRates() {
-    function onChange() {
-      var jpy100 = Calc.toNumber($("rateJpy").value);
-      var usd = Calc.toNumber($("rateUsd").value);
-      state.rates = Calc.sanitizeRates({
-        KRW: 1,
-        JPY: jpy100 > 0 ? jpy100 / 100 : Calc.DEFAULT_RATES.JPY,
-        USD: usd > 0 ? usd : Calc.DEFAULT_RATES.USD
-      });
+    function apply() {
+      var result = Calc.ratesFromInputs($("rateJpy").value, $("rateUsd").value);
+      state.rates = result.rates;
       saveLedger();
       $("ratePill").textContent = "¥100 " + Calc.formatInt(state.rates.JPY * 100) + "원";
       $("ratePillSub").textContent = rateText(state.rates);
+      renderRateFallback(result.fallback);
       renderSettlement();
       renderDuty();
+      return result;
     }
 
-    $("rateJpy").addEventListener("input", onChange);
-    $("rateUsd").addEventListener("input", onChange);
+    // 칸을 비우거나 0을 적으면 계산은 기본 환율로 하는데 칸은 비어 있어 결과가 어긋났다.
+    // 입력 중에는 안내를 띄우고, 칸에서 손을 떼면 실제 계산에 쓰는 값을 칸에 되돌려 둔다.
+    function commit(input) {
+      var result = apply();
+      if (input === $("rateJpy") && result.fallback.jpy) {
+        $("rateJpy").value = String(Math.round(result.shown.jpy * 10) / 10);
+        renderRateFallback({ jpy: false, usd: result.fallback.usd });
+        toast("빈 칸·0은 기본 환율로 채워서 계산해요.");
+      } else if (input === $("rateUsd") && result.fallback.usd) {
+        $("rateUsd").value = String(Math.round(result.shown.usd));
+        renderRateFallback({ jpy: result.fallback.jpy, usd: false });
+        toast("빈 칸·0은 기본 환율로 채워서 계산해요.");
+      }
+    }
+
+    ["rateJpy", "rateUsd"].forEach(function (id) {
+      var input = $(id);
+      input.addEventListener("input", function () {
+        apply();
+      });
+      input.addEventListener("change", function () {
+        commit(input);
+      });
+    });
 
     $("rateReset").addEventListener("click", function () {
       state.rates = Calc.sanitizeRates(Calc.DEFAULT_RATES);
       saveLedger();
       renderRates();
+      renderRateFallback({ jpy: false, usd: false });
       renderSettlement();
       renderDuty();
       toast("기본 환율로 되돌렸어요.");
@@ -651,6 +707,7 @@
       body.appendChild(el("span", "stop-desc", stop.d));
       toggle.appendChild(body);
       toggle.addEventListener("click", function () {
+        if (!tapAllowed("stop:" + key)) return;
         var next = readJSON(KEYS.stops, {});
         if (!next || typeof next !== "object") next = {};
         if (next[key] === true) delete next[key];
@@ -730,14 +787,14 @@
 
     var main =
       status.over > 0
-        ? "$" + Calc.formatInt(status.over) + " 초과"
-        : "$" + Calc.formatInt(status.remaining) + " 여유";
+        ? Calc.formatMoney(status.over, "USD") + " 초과"
+        : Calc.formatMoney(status.remaining, "USD") + " 여유";
     box.appendChild(el("strong", "duty-main", main));
     box.appendChild(
       el(
         "span",
         "duty-sub",
-        "한도 $" + Calc.formatInt(status.limit) + " · 구매 $" + Calc.formatInt(status.spent) +
+        "한도 " + Calc.formatMoney(status.limit, "USD") + " · 구매 " + Calc.formatMoney(status.spent, "USD") +
           " ≈ " + Calc.formatWon(status.spent * state.rates.USD)
       )
     );
@@ -754,6 +811,16 @@
     input.value = String(Calc.toNumber(saved));
     input.addEventListener("input", function () {
       writeJSON(KEYS.duty, Calc.toNumber(input.value));
+      renderDuty();
+    });
+    // "1e5"처럼 숫자가 아닌 값은 0으로 계산되므로 칸도 비워 화면과 계산을 맞춘다.
+    input.addEventListener("change", function () {
+      var raw = input.value.trim();
+      writeJSON(KEYS.duty, Calc.toNumber(raw));
+      if (raw && !Calc.isPlainNumber(raw)) {
+        input.value = "";
+        toast("면세 구매액은 숫자로만 적어주세요.");
+      }
       renderDuty();
     });
   }
@@ -776,6 +843,7 @@
       btn.appendChild(el("span", "check-dot", "✓"));
       btn.appendChild(el("span", "check-label", item.label));
       btn.addEventListener("click", function () {
+        if (!tapAllowed("check:" + item.key)) return;
         var next = readJSON(KEYS.checks, {});
         if (!next || typeof next !== "object") next = {};
         if (next[item.key] === true) delete next[item.key];
@@ -842,7 +910,8 @@
   function setupNetwork() {
     var pill = $("netPill");
     function update() {
-      pill.hidden = navigator.onLine !== false;
+      // 온라인이면 hidden — CSS 의 .net-pill display 규칙에 지지 않도록 [hidden] 규칙을 함께 두었다.
+      pill.hidden = !Calc.shouldShowOfflineBanner(navigator.onLine);
     }
     window.addEventListener("online", update);
     window.addEventListener("offline", update);

@@ -17,27 +17,54 @@
   var CURRENCY_ORDER = ["KRW", "JPY", "USD"];
   var CURRENCY_SYMBOL = { KRW: "원", JPY: "엔", USD: "$" };
   var DUTY_LIMIT_USD = 800;
+  var MAX_RATE = 1000000;
+  /* 숫자 하나만 남는 모양. 지수(1e5)·글자 섞인 값은 여기서 걸러 낸다. */
+  var NUMBER_SHAPE = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
+  /** 금액·환율 문자열에서 사람이 붙인 쉼표·공백·통화 기호만 지운다. */
+  function cleanNumberText(value) {
+    if (typeof value !== "string") return "";
+    return value.replace(/,/g, "").replace(/[\s₩$¥원엔]/g, "");
+  }
+
+  /**
+   * 숫자로 읽는다. 잘못된 값은 0.
+   * "1e5"(지수)·"12abc"처럼 숫자가 아닌 글자가 남으면 앞부분만 잘라 읽지 않고 0으로 둔다.
+   */
   function toNumber(value) {
     if (typeof value === "number") {
       return isFinite(value) ? value : 0;
     }
-    if (typeof value === "string") {
-      var cleaned = value.replace(/,/g, "").replace(/[^0-9.\-]/g, "");
-      var parsed = parseFloat(cleaned);
-      return isFinite(parsed) ? parsed : 0;
-    }
-    return 0;
+    if (typeof value !== "string") return 0;
+    var cleaned = cleanNumberText(value);
+    if (!NUMBER_SHAPE.test(cleaned)) return 0;
+    var parsed = parseFloat(cleaned);
+    return isFinite(parsed) ? parsed : 0;
+  }
+
+  /** 사람이 적은 금액·환율이 제대로 된 숫자인지 (쉼표·통화 기호는 허용). */
+  function isPlainNumber(value) {
+    if (typeof value === "number") return isFinite(value);
+    if (typeof value !== "string") return false;
+    return NUMBER_SHAPE.test(cleanNumberText(value));
   }
 
   function isCurrency(code) {
     return CURRENCY_ORDER.indexOf(code) !== -1;
   }
 
-  function clampRate(value, fallback) {
+  /**
+   * 환율 하나를 읽는다. 비었거나 0 이하거나 너무 크면 기본값으로 대체하고,
+   * 대체했는지를 fallback으로 함께 알려 화면에서도 같은 값을 보여 줄 수 있게 한다.
+   */
+  function rateOrFallback(value, fallback) {
     var n = toNumber(value);
-    if (!isFinite(n) || n <= 0 || n > 1000000) return fallback;
-    return n;
+    if (!isFinite(n) || n <= 0 || n > MAX_RATE) return { value: fallback, fallback: true };
+    return { value: n, fallback: false };
+  }
+
+  function clampRate(value, fallback) {
+    return rateOrFallback(value, fallback).value;
   }
 
   /** 환율 객체를 안전한 값으로 정리한다. KRW는 항상 1. */
@@ -47,6 +74,27 @@
       KRW: 1,
       JPY: clampRate(src.JPY, DEFAULT_RATES.JPY),
       USD: clampRate(src.USD, DEFAULT_RATES.USD)
+    };
+  }
+
+  /** 네트워크 상태 배너를 띄울지. 온라인일 때는 반드시 숨긴다(hidden). */
+  function shouldShowOfflineBanner(onLine) {
+    return onLine === false;
+  }
+
+  /**
+   * 환율 입력칸 두 개(¥100 기준 · $1 기준)의 값 → 실제 계산에 쓰는 환율.
+   * 빈 칸·0·잘못된 값은 기본 환율로 채우고, 화면이 같은 값을 보여 주도록 shown을 돌려준다.
+   * (예전에는 칸은 비어 있는데 계산만 920원 기준이어서 결과가 어긋났다.)
+   */
+  function ratesFromInputs(jpy100, usd) {
+    var jpy = rateOrFallback(jpy100, DEFAULT_RATES.JPY * 100);
+    var usdRate = rateOrFallback(usd, DEFAULT_RATES.USD);
+    return {
+      rates: sanitizeRates({ KRW: 1, JPY: jpy.value / 100, USD: usdRate.value }),
+      fallback: { jpy: jpy.fallback, usd: usdRate.fallback },
+      // 화면에 그대로 다시 적을 값이라 끝자리 부동소수점 오차를 없앤다 (9.2*100 = 919.9999…)
+      shown: { jpy: Math.round(jpy.value * 100) / 100, usd: Math.round(usdRate.value * 100) / 100 }
     };
   }
 
@@ -303,7 +351,11 @@
     DEFAULT_RATES: DEFAULT_RATES,
     CURRENCY_ORDER: CURRENCY_ORDER,
     DUTY_LIMIT_USD: DUTY_LIMIT_USD,
+    MAX_RATE: MAX_RATE,
     toNumber: toNumber,
+    isPlainNumber: isPlainNumber,
+    ratesFromInputs: ratesFromInputs,
+    shouldShowOfflineBanner: shouldShowOfflineBanner,
     isCurrency: isCurrency,
     sanitizeRates: sanitizeRates,
     rateOf: rateOf,
