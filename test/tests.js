@@ -281,7 +281,75 @@
         ok(text.indexOf("지훈 → 나") !== -1, "송금 줄");
         ok(text.indexOf("15,000원") !== -1, "송금액");
         ok(text.indexOf("택시") !== -1, "지출 항목");
-        ok(text.indexOf("환율") !== -1, "환율");
+        ok(text.indexOf("환율") === -1, "원화만 쓴 장부에는 환율 줄 없음");
+      }
+    },
+    {
+      name: "[환율줄] 원화(₩) 지출만 있으면 공유 문구·이미지·CSV에 빈 환율 줄이 없다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "지훈", "민지"],
+          [
+            { id: "1", title: "숙소", amount: 300000, currency: "KRW", payer: "나", date: "2026-12-13", category: "stay" },
+            { id: "2", title: "택시", amount: 24000, currency: "KRW", payer: "지훈", date: "2026-12-13", category: "transport" }
+          ],
+          calc.DEFAULT_RATES
+        );
+        var text = calc.buildShareText(s, { tripName: "부산 2박", dateLabel: "2026.12.13" });
+        eq(/^환율/m.test(text), false, "공유 문구에 환율 줄 없음");
+        eq(/\n환율\s*(\n|$)/.test(text), false, "빈 환율 줄 없음");
+        eq(text.split("\n").some(function (line) {
+          return line.replace(/\s/g, "") === "환율";
+        }), false, "공백만 남은 환율 줄 없음");
+        ok(text.indexOf("1인 ") !== -1, "1인 정산 줄은 그대로");
+        ok(text.indexOf("환율") === -1, "환율 글자 자체가 없음");
+
+        var model = calc.buildSettlementImage(s, { tripName: "부산 2박" });
+        eq(model.rateText, "", "정산표 이미지에 환율 줄 없음");
+
+        var csv = calc.buildCsv(s, { tripName: "부산 2박", dateLabel: "2026.12.13", settled: {} });
+        ok(csv.indexOf("환율,원화 장부") !== -1, "CSV는 원화 장부로 표기");
+        eq(/(^|\r\n)환율,\s*(\r\n|$)/.test(csv), false, "CSV에 빈 환율 값 없음");
+      }
+    },
+    {
+      name: "[환율줄] 외화 지출이 있으면 환율 줄이 그대로 나온다",
+      run: function (calc) {
+        var jpy = calc.buildSettlement(
+          ["나", "지훈"],
+          [
+            { id: "1", title: "라멘", amount: 1800, currency: "JPY", payer: "나" },
+            { id: "2", title: "택시", amount: 20000, currency: "KRW", payer: "지훈" }
+          ],
+          calc.DEFAULT_RATES
+        );
+        var jpyText = calc.buildShareText(jpy, { dateLabel: "2026.12.13" });
+        ok(jpyText.indexOf("환율 ") !== -1, "환율 줄 있음(엔)");
+        ok(jpyText.indexOf("¥100=920원") !== -1, "엔 환율 표시");
+        eq(jpyText.indexOf("$1="), -1, "안 쓴 달러는 넣지 않음");
+        ok(calc.buildSettlementImage(jpy, {}).rateText.indexOf("¥100") !== -1, "이미지 환율 줄(엔)");
+
+        var usd = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "커피", amount: 12, currency: "USD", payer: "나" }],
+          calc.DEFAULT_RATES
+        );
+        var usdText = calc.buildShareText(usd, {});
+        ok(usdText.indexOf("$1=1,380원") !== -1, "달러 환율 표시");
+
+        var mixedRates = calc.sanitizeRates({ JPY: 9.5, USD: 1320 });
+        var mixed = calc.buildSettlement(
+          ["나", "지훈"],
+          [
+            { id: "1", title: "라멘", amount: 1000, currency: "JPY", payer: "나" },
+            { id: "2", title: "커피", amount: 5, currency: "USD", payer: "나" }
+          ],
+          mixedRates
+        );
+        var mixedText = calc.buildShareText(mixed, {});
+        ok(mixedText.indexOf("¥100=950원") !== -1, "엔 환율(직접 입력)");
+        ok(mixedText.indexOf("$1=1,320원") !== -1, "달러 환율(직접 입력)");
+        eq(calc.rateLine(mixedRates, ["KRW"]), "", "원화만 넘기면 빈 줄 대신 빈 문자열");
       }
     },
     {

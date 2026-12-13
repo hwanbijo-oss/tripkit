@@ -559,6 +559,10 @@
     return out;
   }
 
+  /**
+   * "환율 ¥100=920원 · $1=1,380원" 한 줄.
+   * 보여 줄 외화가 하나도 없으면(원화만 쓴 장부) 빈 "환율 " 줄이 남지 않도록 ""를 돌려준다.
+   */
   function rateLine(rates, codes) {
     var safe = sanitizeRates(rates);
     var list = Array.isArray(codes) && codes.length ? codes.filter(isCurrency) : ["JPY", "USD"];
@@ -569,6 +573,7 @@
       var value = safe[code] * unit;
       parts.push(rateLabel(code) + "=" + formatInt(value, 2) + "원");
     });
+    if (!parts.length) return "";
     return "환율 " + parts.join(" · ");
   }
 
@@ -592,7 +597,8 @@
     } else {
       lines.push("아직 적은 지출이 없어요.");
     }
-    lines.push(rateLine(s.rates, usedCurrencies(s)));
+    var rateText = rateLine(s.rates, usedCurrencies(s));
+    if (rateText) lines.push(rateText);
     lines.push("");
 
     if (s.transfers && s.transfers.length) {
