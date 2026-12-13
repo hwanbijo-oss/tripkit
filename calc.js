@@ -673,6 +673,213 @@
     };
   }
 
+  /* ---------------- 엑셀(CSV) 내려받기 ---------------- */
+  /* 한국 엑셀은 UTF-8 BOM이 없으면 한글을 깨뜨린다. 파일 맨 앞에 반드시 붙인다. */
+  var CSV_BOM = "\uFEFF";
+  var BACKUP_MAX_CHARS = 4000000;
+
+  /** CSV 한 칸. 쉼표·따옴표·줄바꿈·앞뒤 공백이 있으면 따옴표로 감싸고, 따옴표는 두 번 쓴다. */
+  function csvCell(value) {
+    var text = value === undefined || value === null ? "" : String(value);
+    if (/[",\r\n]/.test(text) || /^\s|\s$/.test(text)) {
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  }
+
+  function csvRow(cells) {
+    return cells.map(csvCell).join(",");
+  }
+
+  /** 엑셀에서 바로 더할 수 있게 기호·쉼표 없이 숫자만 남긴다(소수 2자리). */
+  function csvNumber(value) {
+    var n = toNumber(value);
+    if (!isFinite(n)) n = 0;
+    return String(Math.round(n * 100) / 100);
+  }
+
+  /** 파일 이름에 쓸 수 없는 문자를 걷어내고 공백은 하이픈으로 바꾼다. */
+  function fileNamePart(name) {
+    var text = typeof name === "string" ? name.trim() : "";
+    text = text
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+      .replace(/\s+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    return text.slice(0, 40) || "여행";
+  }
+
+  /** "2026-12-13" → "20261213". 날짜가 없으면 오늘. */
+  function compactDate(value) {
+    var text = typeof value === "string" ? value.trim() : "";
+    var m = text.match(/^(\d{4})-?(\d{2})-?(\d{2})/);
+    if (m) return m[1] + m[2] + m[3];
+    var d = new Date();
+    var mm = String(d.getMonth() + 1);
+    var dd = String(d.getDate());
+    if (mm.length < 2) mm = "0" + mm;
+    if (dd.length < 2) dd = "0" + dd;
+    return d.getFullYear() + mm + dd;
+  }
+
+  function csvFileName(tripName, dateValue) {
+    return "tripkit-" + fileNamePart(tripName) + "-" + compactDate(dateValue) + ".csv";
+  }
+
+  function backupFileName(dateValue) {
+    return "tripkit-backup-" + compactDate(dateValue) + ".json";
+  }
+
+  /**
+   * 정산 결과를 엑셀용 CSV 한 장으로 만든다.
+   * 여행 정보 → 정산 요약 → 지출 상세 순서, 줄바꿈은 엑셀이 잘 읽는 CRLF, 맨 앞에 BOM.
+   */
+  function buildCsv(settlement, options) {
+    var s = settlement || buildSettlement([], [], DEFAULT_RATES);
+    var opts = options && typeof options === "object" ? options : {};
+    var tripName = typeof opts.tripName === "string" ? opts.tripName.trim() : "";
+    var dateLabel = typeof opts.dateLabel === "string" ? opts.dateLabel : "";
+    var settled = opts.settled && typeof opts.settled === "object" ? opts.settled : {};
+
+    var rows = [];
+    rows.push(csvRow(["트립킷 정산 장부"]));
+    rows.push(csvRow(["여행 이름", tripName]));
+    rows.push(csvRow(["정산 날짜", dateLabel]));
+    rows.push(csvRow(["인원", s.members.length + "명"]));
+    var rateText = "지출 없음";
+    if (s.count) {
+      rateText = rateLine(s.rates, usedCurrencies(s)).replace(/^환율\s*/, "").trim();
+      if (!rateText) rateText = "원화 장부";
+    }
+    rows.push(csvRow(["환율", rateText]));
+    rows.push(csvRow(["총 지출액(원)", csvNumber(s.total)]));
+    rows.push(csvRow(["1인당(원)", csvNumber(s.perPerson) + (s.partial ? " (일부만 나눈 지출 포함)" : "")]));
+    rows.push("");
+
+    rows.push(csvRow(["정산 요약"]));
+    rows.push(csvRow(["보내는 사람", "받는 사람", "금액(원)", "상태"]));
+    if (s.transfers.length) {
+      s.transfers.forEach(function (t) {
+        rows.push(csvRow([t.from, t.to, csvNumber(t.amount), toNumber(settled[t.key]) === t.amount ? "완료" : "미완료"]));
+      });
+    } else {
+      rows.push(csvRow(["보낼 돈 없음"]));
+    }
+    rows.push("");
+
+    rows.push(csvRow(["지출 상세"]));
+    rows.push(
+      csvRow([
+        "날짜",
+        "카테고리",
+        "내용",
+        "통화",
+        "외화 금액",
+        "환산 원화(원)",
+        "결제자",
+        "참여 인원",
+        "참여자",
+        "1인당 부담금(원)"
+      ])
+    );
+    // 장부는 날짜 순(이른 날 먼저)으로 적는다. 날짜 없는 지출은 맨 뒤로.
+    var ordered = s.expenses.slice().sort(function (a, b) {
+      var da = a.date || "9999-99-99";
+      var db = b.date || "9999-99-99";
+      if (da === db) return 0;
+      return da < db ? -1 : 1;
+    });
+    ordered.forEach(function (e) {
+      var cat = categoryOf(e.category);
+      rows.push(
+        csvRow([
+          e.date || "",
+          cat.name,
+          e.title,
+          e.currency,
+          csvNumber(e.amount),
+          csvNumber(e.krw),
+          e.payer,
+          e.participants.length,
+          e.participants.join(" / "),
+          csvNumber(e.share)
+        ])
+      );
+    });
+
+    if (s.orphan && s.orphan.count) {
+      rows.push("");
+      rows.push(csvRow(["※ 결제자가 멤버 목록에 없는 지출 " + s.orphan.count + "건은 정산에서 빠졌어요."]));
+    }
+    rows.push("");
+    rows.push(csvRow(["트립킷 · 모든 기록은 이 기기에만 저장돼요"]));
+    return CSV_BOM + rows.join("\r\n") + "\r\n";
+  }
+
+  /* ---------------- 장부 백업 · 불러오기 ---------------- */
+
+  /** 저장된 여행 장부 전부를 백업 JSON 한 장으로 만든다. */
+  function buildBackup(store, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var normalized = normalizeStore(store);
+    if (!normalized) return "";
+    var now = typeof opts.now === "number" ? opts.now : Date.now();
+    var payload = {
+      app: "tripkit",
+      kind: "backup",
+      version: normalized.version,
+      exportedAt: new Date(now).toISOString(),
+      tripCount: normalized.trips.length,
+      activeId: normalized.activeId,
+      trips: normalized.trips
+    };
+    return JSON.stringify(payload, null, 2);
+  }
+
+  /**
+   * 백업 파일 글자를 검사해 장부 저장소로 되돌린다.
+   * 형식이 다르면 { ok:false, error:이유 }, 맞으면 { ok:true, store, tripCount, expenseCount }.
+   */
+  function parseBackup(text, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var maxChars = typeof opts.maxChars === "number" ? opts.maxChars : BACKUP_MAX_CHARS;
+    if (typeof text !== "string" || !text.trim()) {
+      return { ok: false, error: "파일이 비어 있어요." };
+    }
+    if (text.length > maxChars) {
+      return { ok: false, error: "파일이 너무 커요. 4MB 이하 백업 파일만 불러올 수 있어요." };
+    }
+    var data;
+    try {
+      data = JSON.parse(text.replace(/^\uFEFF/, ""));
+    } catch (e) {
+      return { ok: false, error: "JSON 형식이 아니에요. 트립킷에서 백업한 .json 파일인지 확인해 주세요." };
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { ok: false, error: "트립킷 장부 백업 파일이 아니에요." };
+    }
+    if (!Array.isArray(data.trips)) {
+      return { ok: false, error: "장부 목록(trips)이 없어요. 트립킷에서 내려받은 백업 파일인지 확인해 주세요." };
+    }
+    var items = data.trips.filter(function (trip) {
+      return trip && typeof trip === "object" && !Array.isArray(trip);
+    });
+    if (!items.length) {
+      return { ok: false, error: "장부가 하나도 없는 파일이에요." };
+    }
+    if (items.length > MAX_TRIPS) {
+      return { ok: false, error: "여행이 " + MAX_TRIPS + "개를 넘어 불러올 수 없어요." };
+    }
+    var store = normalizeStore({ version: 2, activeId: data.activeId, trips: items });
+    if (!store) {
+      return { ok: false, error: "장부 내용을 읽을 수 없어요. 파일이 손상됐을 수 있어요." };
+    }
+    var expenseCount = store.trips.reduce(function (total, trip) {
+      return total + trip.expenses.length;
+    }, 0);
+    return { ok: true, store: store, tripCount: store.trips.length, expenseCount: expenseCount };
+  }
+
   /** $800 기본 면세 한도 계산. */
   function dutyStatus(spentUsd, limitUsd) {
     var limit = toNumber(limitUsd) > 0 ? toNumber(limitUsd) : DUTY_LIMIT_USD;
@@ -844,6 +1051,13 @@
     usedCurrencies: usedCurrencies,
     buildShareText: buildShareText,
     buildSettlementImage: buildSettlementImage,
+    CSV_BOM: CSV_BOM,
+    csvCell: csvCell,
+    buildCsv: buildCsv,
+    csvFileName: csvFileName,
+    backupFileName: backupFileName,
+    buildBackup: buildBackup,
+    parseBackup: parseBackup,
     rateLine: rateLine,
     dutyStatus: dutyStatus,
     normalizeFlagMap: normalizeFlagMap,

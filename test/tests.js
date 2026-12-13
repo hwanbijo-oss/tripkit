@@ -737,6 +737,187 @@
         ok(text.indexOf("12.13") !== -1, "날짜 표시");
         eq(text.indexOf("✓ 완료", text.indexOf("✓ 완료") + 1), -1, "완료 표시는 한 번");
       }
+    },
+
+    /* ---- 7. 엑셀(CSV) 다운로드 ---- */
+    {
+      name: "[CSV] BOM·여행 정보·정산 요약·지출 상세가 엑셀 형식으로 만들어진다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "지훈", "민지"],
+          [
+            { id: "1", title: "숙소", amount: 300000, currency: "KRW", payer: "나", date: "2026-12-13", category: "stay" },
+            { id: "2", title: "라멘", amount: 4500, currency: "JPY", payer: "나", date: "2026-12-13", category: "food" }
+          ],
+          calc.DEFAULT_RATES
+        );
+        var csv = calc.buildCsv(s, { tripName: "도쿄 3박", dateLabel: "2026.12.13", settled: {} });
+
+        eq(csv.charCodeAt(0), 0xfeff, "맨 앞 BOM");
+        ok(csv.indexOf("\r\n") !== -1, "CRLF 줄바꿈");
+        ok(csv.indexOf("여행 이름,도쿄 3박") !== -1, "여행 이름");
+        ok(csv.indexOf("정산 날짜,2026.12.13") !== -1, "정산 날짜");
+        ok(csv.indexOf("인원,3명") !== -1, "인원");
+        ok(csv.indexOf("환율,¥100=920원") !== -1, "환율");
+        ok(csv.indexOf("총 지출액(원),341400") !== -1, "총 지출액");
+        ok(csv.indexOf("1인당(원),113800") !== -1, "1인당");
+        ok(csv.indexOf("총 지출액(원),NaN") === -1, "숫자 없음");
+        ok(csv.indexOf("undefined") === -1, "undefined 없음");
+
+        ok(csv.indexOf("보내는 사람,받는 사람,금액(원),상태") !== -1, "정산 요약 헤더");
+        ok(csv.indexOf("지훈,나,113800,미완료") !== -1, "정산 송금");
+        ok(csv.indexOf("민지,나,113800,미완료") !== -1, "정산 송금2");
+
+        var header = "날짜,카테고리,내용,통화,외화 금액,환산 원화(원),결제자,참여 인원,참여자,1인당 부담금(원)";
+        ok(csv.indexOf(header) !== -1, "지출 상세 헤더 10개 열");
+        ok(csv.indexOf("2026-12-13,숙소,숙소,KRW,300000,300000,나,3,나 / 지훈 / 민지,100000") !== -1, "지출 행");
+        ok(csv.indexOf("2026-12-13,식비,라멘,JPY,4500,41400,나,3,나 / 지훈 / 민지,13800") !== -1, "엔화 지출 행");
+
+        var done = calc.buildCsv(s, { settled: { "지훈→나": 113800 } });
+        ok(done.indexOf("지훈,나,113800,완료") !== -1, "보냄 완료 표시");
+      }
+    },
+    {
+      name: "[CSV] 쉼표·따옴표·줄바꿈이 들어간 내용도 엑셀이 깨지지 않는다",
+      run: function (calc) {
+        eq(calc.csvCell("a,b"), '"a,b"', "쉼표");
+        eq(calc.csvCell('그가 "좋아"라고 했다'), '"그가 ""좋아""라고 했다"', "따움표");
+        eq(calc.csvCell("첫째 줄\n둘째 줄"), '"첫째 줄\n둘째 줄"', "줄바꿈");
+        eq(calc.csvCell(" 앞 공백"), '" 앞 공백"', "앞 공백");
+        eq(calc.csvCell(4500), "4500", "숫자");
+        eq(calc.csvCell(null), "", "null");
+        eq(calc.csvCell(undefined), "", "undefined");
+
+        var s = calc.buildSettlement(
+          ["나", "지훈"],
+          [
+            {
+              id: "1",
+              title: '기념품, "특선"',
+              amount: 12000,
+              currency: "KRW",
+              payer: "지훈",
+              date: "2026-12-12",
+              category: "shop",
+              participants: ["나", "지훈"]
+            }
+          ],
+          calc.DEFAULT_RATES
+        );
+        var csv = calc.buildCsv(s, { tripName: "이름, 쉼표" });
+        ok(csv.indexOf('"기념품, ""특선"""') !== -1, "제목 이스케이프");
+        ok(csv.indexOf("여행 이름,\"이름, 쉼표\"") !== -1, "여행 이름 이스케이프");
+        ok(csv.indexOf("나,지훈,6000,미완료") !== -1, "송금 행");
+
+        var empty = calc.buildCsv(calc.buildSettlement(["나"], [], calc.DEFAULT_RATES), { tripName: "빈 여행" });
+        ok(empty.indexOf("보낼 돈 없음") !== -1, "지출 없음 안내");
+        eq(empty.charCodeAt(0), 0xfeff, "빈 장부도 BOM");
+
+        var chrono = calc.buildSettlement(
+          ["나"],
+          [
+            { id: "a", title: "나중", amount: 1000, currency: "KRW", payer: "나", date: "2026-12-13", category: "etc" },
+            { id: "b", title: "먼저", amount: 1000, currency: "KRW", payer: "나", date: "2026-12-11", category: "etc" }
+          ],
+          calc.DEFAULT_RATES
+        );
+        var chronoCsv = calc.buildCsv(chrono, {});
+        ok(chronoCsv.indexOf("2026-12-11,기타,먼저") < chronoCsv.indexOf("2026-12-13,기타,나중"), "날짜 순 정렬");
+        ok(chronoCsv.indexOf("환율,원화 장부") !== -1, "원화만 쓴 장부");
+      }
+    },
+    {
+      name: "[CSV] 파일 이름은 여행 이름과 날짜로 안전하게 만든다",
+      run: function (calc) {
+        eq(calc.csvFileName("도쿄 3박", "2026-12-13"), "tripkit-도쿄-3박-20261213.csv", "기본 이름");
+        eq(calc.csvFileName("a/b:c*?", "2026-12-13"), "tripkit-a-b-c-20261213.csv", "위험 문자 제거");
+        eq(calc.csvFileName("", "2026-01-02"), "tripkit-여행-20260102.csv", "이름 없음");
+        eq(calc.csvFileName("   ", "2026-01-02"), "tripkit-여행-20260102.csv", "공백 이름");
+        eq(calc.backupFileName("2026-12-13"), "tripkit-backup-20261213.json", "백업 이름");
+        ok(/^tripkit-backup-\d{8}\.json$/.test(calc.backupFileName("")), "오늘 날짜 백업 이름");
+        ok(calc.csvFileName("아주 긴 여행 이름을 계속해서 길게 적은 경우 정말 길다", "2026-12-13").length < 80, "이름 길이 제한");
+      }
+    },
+
+    /* ---- 8. 장부 백업 · 불러오기 ---- */
+    {
+      name: "[백업] 장부 전체를 JSON으로 내보내고 그대로 다시 불러온다",
+      run: function (calc) {
+        var store = {
+          version: 2,
+          activeId: "t1",
+          trips: [
+            {
+              id: "t1",
+              name: "도쿄 3박",
+              members: ["나", "지훈"],
+              expenses: [
+                { id: "e1", title: "라멘", amount: 4500, currency: "JPY", payer: "나", date: "2026-12-13", category: "food" }
+              ],
+              rates: { JPY: 9.5 },
+              duty: 120,
+              checks: { passport: true }
+            },
+            { id: "t2", name: "부산", members: ["나"], expenses: [] }
+          ]
+        };
+        var text = calc.buildBackup(store, { now: 1797152400000 });
+        var data = JSON.parse(text);
+        eq(data.app, "tripkit", "앱 이름");
+        eq(data.kind, "backup", "파일 종류");
+        eq(data.tripCount, 2, "여행 수");
+        eq(data.trips.length, 2, "여행 목록");
+        eq(data.activeId, "t1", "지금 장부");
+        ok(typeof data.exportedAt === "string" && data.exportedAt.indexOf("2026") === 0, "내보낸 시각");
+
+        var back = calc.parseBackup(text);
+        eq(back.ok, true, "불러오기 성공");
+        eq(back.tripCount, 2, "불러온 여행 수");
+        eq(back.expenseCount, 1, "불러온 지출 수");
+        eq(back.store.activeId, "t1", "지금 장부 유지");
+
+        var trip = calc.findTrip(back.store, "t1");
+        eq(trip.name, "도쿄 3박", "여행 이름");
+        eq(trip.expenses.length, 1, "지출");
+        eq(trip.expenses[0].title, "라멘", "지출 내용");
+        eq(trip.rates.JPY, 9.5, "환율");
+        eq(trip.duty, 120, "면세 구매액");
+        eq(trip.checks.passport, true, "체크리스트");
+        eq(calc.findTrip(back.store, "t2").name, "부산", "두 번째 여행");
+
+        eq(calc.buildBackup(null), "", "빈 장부는 백업하지 않음");
+        eq(calc.buildBackup({ trips: [] }), "", "여행 없는 장부");
+      }
+    },
+    {
+      name: "[백업] 잘못된 파일은 이유를 알려주고 거부한다",
+      run: function (calc) {
+        var bad = ["", "   ", "not json", "[]", "null", '"문자"', "123"];
+        bad.forEach(function (text) {
+          eq(calc.parseBackup(text).ok, false, "거부: " + JSON.stringify(text));
+          ok(calc.parseBackup(text).error.length > 3, "이유 문구: " + JSON.stringify(text));
+        });
+        eq(calc.parseBackup('{"hello":1}').ok, false, "trips 없음");
+        ok(calc.parseBackup('{"hello":1}').error.indexOf("trips") !== -1, "trips 안내");
+        eq(calc.parseBackup('{"trips":[]}').ok, false, "빈 목록");
+        eq(calc.parseBackup('{"trips":[1,2,3]}').ok, false, "객체가 아닌 항목");
+        eq(calc.parseBackup('{"trips":"x"}').ok, false, "목록 모양 오류");
+
+        var many = [];
+        var i;
+        for (i = 0; i < calc.MAX_TRIPS + 1; i += 1) many.push({ name: "여행" + i });
+        var tooMany = calc.parseBackup(JSON.stringify({ trips: many }));
+        eq(tooMany.ok, false, "여행 20개 초과");
+        ok(tooMany.error.indexOf(String(calc.MAX_TRIPS)) !== -1, "개수 안내");
+
+        var longText = '';
+        for (i = 0; i < 20; i += 1) longText += '{"trips":[]}';
+        eq(calc.parseBackup(longText, { maxChars: 10 }).ok, false, "용량 초과");
+
+        var bom = calc.CSV_BOM + JSON.stringify({ trips: [{ name: "BOM 여행", expenses: [] }] });
+        eq(calc.parseBackup(bom).ok, true, "BOM 붙은 JSON도 읽는다");
+        eq(calc.parseBackup(bom).tripCount, 1, "BOM 파일 여행 수");
+      }
     }
   ];
 

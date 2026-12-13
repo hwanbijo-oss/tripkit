@@ -1268,6 +1268,148 @@
     toast("정산표 이미지를 만들었어요. 아래 미리 보기에서 길게 눌러 저장할 수도 있어요.");
   }
 
+  /* ---------------- 엑셀(CSV) · 장부 백업 ---------------- */
+  /* 파일 하나를 내려받는다. iOS Safari는 a[download] 대신 새 창으로 열릴 수 있어
+     만들어 둔 파일을 바로 지우지 않고 5초 뒤에 정리한다. */
+  function downloadTextFile(fileName, text, mime) {
+    var type = mime || "text/plain;charset=utf-8";
+    var url;
+    if (window.URL && window.URL.createObjectURL) {
+      url = window.URL.createObjectURL(new Blob([text], { type: type }));
+    } else {
+      url = "data:" + type + "," + encodeURIComponent(text);
+    }
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    if (window.URL && window.URL.revokeObjectURL && url.indexOf("blob:") === 0) {
+      window.setTimeout(function () {
+        window.URL.revokeObjectURL(url);
+      }, 5000);
+    }
+  }
+
+  function saveCsv() {
+    if (!tapAllowed("csv")) return;
+    var settlement = state.settlement || Calc.buildSettlement(state.members, state.expenses, state.rates);
+    if (!settlement.count) {
+      toast("지출을 먼저 적어 주세요.");
+      return;
+    }
+    var trip = currentTrip();
+    var csv;
+    try {
+      csv = Calc.buildCsv(settlement, { tripName: trip.name, dateLabel: todayLabel(), settled: state.settled });
+    } catch (e) {
+      toast("CSV를 만들지 못했어요. 정산 결과 복사로 대신해 주세요.");
+      return;
+    }
+    var name = Calc.csvFileName(trip.name, todayValue());
+    try {
+      downloadTextFile(name, csv, "text/csv;charset=utf-8");
+    } catch (e) {
+      toast("CSV 저장이 막혔어요. 브라우저에서 다운로드를 허용해 주세요.");
+      return;
+    }
+    toast("엑셀(CSV) 파일을 내려받았어요 · " + name, { duration: 3600 });
+  }
+
+  function backupLedger() {
+    if (!tapAllowed("backup")) return;
+    var text;
+    try {
+      text = Calc.buildBackup(store, { now: Date.now() });
+    } catch (e) {
+      text = "";
+    }
+    if (!text) {
+      toast("백업할 장부가 없어요.");
+      return;
+    }
+    var name = Calc.backupFileName(todayValue());
+    try {
+      downloadTextFile(name, text, "application/json;charset=utf-8");
+    } catch (e) {
+      toast("백업 파일을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+      return;
+    }
+    toast("여행 장부 " + store.trips.length + "개를 백업했어요 · " + name, { duration: 3600 });
+  }
+
+  function applyRestoredStore(nextStore) {
+    store = nextStore;
+    saveStore();
+    pullTrip();
+    normalizeTripUI();
+    renderAll();
+    resetExpenseForm();
+  }
+
+  function restoreLedger(text) {
+    var result = Calc.parseBackup(text);
+    if (!result.ok) {
+      toast(result.error, { duration: 4000 });
+      return;
+    }
+    var previous = store;
+    applyRestoredStore(result.store);
+    toast("장부 " + result.tripCount + "개 · 지출 " + result.expenseCount + "건을 불러왔어요", {
+      actionLabel: "↩︎ 되돌리기",
+      duration: 5000,
+      action: function () {
+        applyRestoredStore(previous);
+        toast("불러오기 전 장부로 되돌렸어요");
+      }
+    });
+  }
+
+  function readBackupFile(file) {
+    if (!file) return;
+    if (typeof file.size === "number" && file.size > 4000000) {
+      toast("파일이 너무 커요. 4MB 이하 백업 파일만 불러올 수 있어요.", { duration: 4000 });
+      return;
+    }
+    if (!window.FileReader) {
+      toast("이 브라우저에서는 파일을 읽을 수 없어요.");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      restoreLedger(String(reader.result === null || reader.result === undefined ? "" : reader.result));
+    };
+    reader.onerror = function () {
+      toast("파일을 읽지 못했어요. 다른 파일로 다시 시도해 주세요.");
+    };
+    reader.readAsText(file);
+  }
+
+  function setupBackup() {
+    var csvBtn = $("csvBtn");
+    if (csvBtn) csvBtn.addEventListener("click", saveCsv);
+
+    var backupBtn = $("backupBtn");
+    if (backupBtn) backupBtn.addEventListener("click", backupLedger);
+
+    var restoreBtn = $("restoreBtn");
+    var restoreInput = $("restoreInput");
+    if (restoreBtn && restoreInput) {
+      restoreBtn.addEventListener("click", function () {
+        if (!tapAllowed("restore")) return;
+        restoreInput.click();
+      });
+      restoreInput.addEventListener("change", function (ev) {
+        var input = ev.target;
+        var file = input.files && input.files[0] ? input.files[0] : null;
+        input.value = "";
+        readBackupFile(file);
+      });
+    }
+  }
+
   /* ---------------- 환율 ---------------- */
   function rateDisplayValue(code) {
     var unit = Calc.rateUnit(code);
@@ -1809,6 +1951,7 @@
     setupPresets();
     setupMembers();
     setupExpenses();
+    setupBackup();
     setupRates();
     setupDuty();
     setupChecks();
