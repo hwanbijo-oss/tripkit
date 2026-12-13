@@ -333,6 +333,410 @@
         eq(list[0].amount, 1200, "금액");
         eq(list[0].currency, "JPY", "통화");
       }
+    },
+
+    /* ================= v3 추가 기능 (2026-12-13) ================= */
+
+    /* ---- 1. 여행별 장부 분리 ---- */
+    {
+      name: "[여행] 예전 단일 장부가 여행 하나로 옮겨진다 (마이그레이션)",
+      run: function (calc) {
+        var store = calc.migrateLegacy(
+          {
+            members: ["나", "지훈"],
+            expenses: [{ id: "1", title: "숙소", amount: 100000, currency: "KRW", payer: "나" }],
+            rates: { JPY: 10 },
+            course: { city: "osaka", style: "night" },
+            stops: { "osaka|night|0": true },
+            checks: { passport: true },
+            duty: 350
+          },
+          { name: "오사카", now: 1765000000000 }
+        );
+        eq(store.trips.length, 1, "여행 수");
+        eq(store.activeId, store.trips[0].id, "활성 여행");
+        var trip = store.trips[0];
+        eq(trip.name, "오사카", "여행 이름");
+        eq(trip.members.length, 2, "멤버");
+        eq(trip.expenses.length, 1, "지출");
+        eq(trip.expenses[0].title, "숙소", "지출 제목");
+        eq(trip.rates.JPY, 10, "직접 넣은 환율 유지");
+        eq(trip.rates.EUR, calc.DEFAULT_RATES.EUR, "빠진 통화는 기본값");
+        eq(trip.course.city, "osaka", "코스 도시");
+        eq(trip.course.style, "night", "코스 스타일");
+        eq(trip.stops["osaka|night|0"], true, "코스 체크");
+        eq(trip.checks.passport, true, "체크리스트");
+        eq(trip.duty, 350, "면세 구매액");
+        eq(trip.dutyLimit, 800, "면세 한도");
+        var s = calc.buildSettlement(trip.members, trip.expenses, trip.rates);
+        eq(s.total, 100000, "옮긴 지출이 정산에 들어간다");
+      }
+    },
+    {
+      name: "[여행] 처음 설치하면 기본 여행 하나만 생긴다",
+      run: function (calc) {
+        var store = calc.migrateLegacy(null, { now: 1765000000000 });
+        eq(store.trips.length, 1, "여행 수");
+        eq(store.trips[0].expenses.length, 0, "지출 없음");
+        eq(store.trips[0].members.length, 3, "기본 멤버 3명");
+        eq(store.trips[0].name, "내 여행", "기본 이름");
+        eq(calc.normalizeStore(null), null, "빈 저장소");
+        eq(calc.normalizeStore({ trips: [] }), null, "여행 없는 저장소");
+        eq(calc.normalizeStore({ trips: "x" }), null, "잘못된 저장소");
+      }
+    },
+    {
+      name: "[여행] 저장소를 읽을 때 활성 여행·중복 id를 정리한다",
+      run: function (calc) {
+        var store = calc.normalizeStore({
+          activeId: "nope",
+          trips: [
+            { id: "a", name: "도쿄", expenses: [{ title: "라멘", amount: 1000, currency: "JPY", payer: "나" }] },
+            { id: "b", name: "오사카" },
+            { id: "b", name: "중복" }
+          ]
+        });
+        eq(store.trips.length, 3, "여행 수");
+        eq(store.activeId, "a", "없는 활성 id는 첫 여행으로");
+        eq(store.trips[0].expenses.length, 1, "지출 유지");
+        ok(store.trips[1].id !== store.trips[2].id, "중복 id를 분리");
+      }
+    },
+    {
+      name: "[여행] 여행마다 지출·멤버가 따로 쌓인다",
+      run: function (calc) {
+        var tokyo = calc.makeTrip({
+          id: "t1",
+          name: "도쿄",
+          now: 1000,
+          legacy: {
+            members: ["나", "지훈"],
+            expenses: [{ id: "e1", title: "스시", amount: 5000, currency: "JPY", payer: "나" }]
+          }
+        });
+        var osaka = calc.makeTrip({
+          id: "t2",
+          name: "오사카",
+          now: 2000,
+          legacy: {
+            members: ["나", "서연"],
+            expenses: [{ id: "e2", title: "숙소", amount: 100000, currency: "KRW", payer: "서연" }]
+          }
+        });
+        eq(calc.buildSettlement(tokyo.members, tokyo.expenses, tokyo.rates).total, 46000, "도쿄 총액");
+        eq(calc.buildSettlement(osaka.members, osaka.expenses, osaka.rates).total, 100000, "오사카 총액");
+        eq(tokyo.members[1], "지훈", "도쿄 멤버");
+        eq(osaka.members[1], "서연", "오사카 멤버");
+        var store = { version: 2, activeId: "t1", trips: [tokyo, osaka] };
+        eq(calc.findTrip(store, "t2").name, "오사카", "findTrip");
+        eq(calc.findTrip(store, "없음"), null, "없는 여행");
+      }
+    },
+
+    /* ---- 2. 지출 날짜·카테고리·참여자 ---- */
+    {
+      name: "[지출] 날짜·카테고리를 읽고 잘못된 값은 안전하게 바꾼다",
+      run: function (calc) {
+        var list = calc.normalizeExpenses([
+          { id: "1", title: "라멘", amount: 1200, currency: "JPY", payer: "나", date: "2026-12-13", category: "food", participants: ["나", "지훈"] },
+          { id: "2", title: "택시", amount: 30000, currency: "KRW", payer: "나", date: "2026-13-40", category: "space" },
+          { id: "3", title: "기념품", amount: 10000, currency: "KRW", payer: "나", date: "2026-02-31" },
+          { id: "4", title: "커피", amount: 5000, currency: "KRW", payer: "나", category: "transport" }
+        ]);
+        eq(list[0].date, "2026-12-13", "날짜");
+        eq(list[0].category, "food", "분류");
+        eq(list[0].participants.length, 2, "참여자");
+        eq(list[1].date, "", "13월 40일은 버린다");
+        eq(list[1].category, "etc", "모르는 분류는 기타");
+        eq(list[2].date, "", "2월 31일은 버린다");
+        eq(list[3].date, "", "날짜 없음");
+        eq(list[3].category, "transport", "분류 유지");
+        eq(calc.normalizeDate("2026-1-5"), "", "두 자리 아님");
+        eq(calc.shortDate("2026-12-03"), "12.3", "짧은 날짜");
+      }
+    },
+    {
+      name: "[지출] 참여자끼리만 1/N로 나눈다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "지훈", "서연"],
+          [
+            { id: "1", title: "라멘", amount: 30000, currency: "KRW", payer: "나", participants: ["나", "지훈"] },
+            { id: "2", title: "숙소", amount: 90000, currency: "KRW", payer: "나", participants: ["나", "지훈", "서연"] }
+          ],
+          calc.DEFAULT_RATES
+        );
+        eq(s.total, 120000, "총액");
+        eq(s.partial, true, "일부만 나눈 지출");
+        eq(s.expenses[0].participants.length, 2, "라멘 참여자");
+        var share = {};
+        s.balances.forEach(function (b) {
+          share[b.name] = Math.round(b.share);
+        });
+        eq(share["나"], 45000, "나 부담");
+        eq(share["지훈"], 45000, "지훈 부담");
+        eq(share["서연"], 30000, "서연 부담");
+        var bal = {};
+        s.balances.forEach(function (b) {
+          bal[b.name] = Math.round(b.balance);
+        });
+        eq(bal["나"], 75000, "나 받을 돈");
+        eq(bal["지훈"], -45000, "지훈 보낼 돈");
+        eq(bal["서연"], -30000, "서연 보낼 돈");
+        var out = 0;
+        s.transfers.forEach(function (t) {
+          out += t.amount;
+          eq(t.to, "나", "받는 사람");
+        });
+        eq(out, 75000, "송금 합계");
+      }
+    },
+    {
+      name: "[지출] 참여자가 없거나 모르는 이름이면 전원이 나누고, 혼자면 혼자 낸다",
+      run: function (calc) {
+        var all = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "커피", amount: 10000, currency: "KRW", payer: "나" }],
+          calc.DEFAULT_RATES
+        );
+        eq(all.expenses[0].participants.length, 2, "참여자 없으면 전원");
+        eq(all.partial, false, "전원이 나눴다");
+
+        var outsider = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "기념품", amount: 10000, currency: "KRW", payer: "나", participants: ["나", "모르는 사람"] }],
+          calc.DEFAULT_RATES
+        );
+        eq(outsider.expenses[0].participants.length, 1, "멤버 아닌 참여자는 뺀다");
+        eq(outsider.expenses[0].participants[0], "나", "남은 참여자");
+        eq(outsider.partial, true, "일부만 나눈 지출");
+        eq(outsider.balances[1].balance, 0, "빠진 사람은 부담 없음");
+
+        var alone = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "내 커피", amount: 5000, currency: "KRW", payer: "나", participants: ["나"] }],
+          calc.DEFAULT_RATES
+        );
+        eq(alone.transfers.length, 0, "혼자 낸 지출은 송금 없음");
+        eq(alone.balances[0].balance, 0, "나 차액 0");
+        eq(alone.balances[1].balance, 0, "지훈 차액 0");
+      }
+    },
+
+    /* ---- 4. 통화 추가 + 환율 자동 조회 ---- */
+    {
+      name: "[통화] 대만·유럽·태국·베트남 통화가 추가되고 금액 표기가 맞다",
+      run: function (calc) {
+        eq(calc.CURRENCY_ORDER.length, 7, "통화 수");
+        ["TWD", "EUR", "THB", "VND"].forEach(function (code) {
+          eq(calc.isCurrency(code), true, code + " 추가");
+        });
+        eq(calc.formatMoney(1200, "TWD"), "NT$1,200", "대만");
+        eq(calc.formatMoney(35.5, "THB"), "฿35.5", "태국");
+        eq(calc.formatMoney(50000, "VND"), "50,000동", "베트남");
+        eq(calc.formatMoney(12.5, "EUR"), "€12.5", "유로");
+        eq(calc.toKrw(1000, "TWD", calc.DEFAULT_RATES), 43000, "대만 환산");
+        eq(calc.toKrw(100, "EUR", calc.DEFAULT_RATES), 149000, "유로 환산");
+        eq(calc.toKrw(1000, "THB", calc.DEFAULT_RATES), 39000, "바트 환산");
+        eq(calc.toKrw(100000, "VND", calc.DEFAULT_RATES), 5500, "동 환산");
+        eq(calc.rateLabel("JPY"), "¥100", "엔 라벨");
+        eq(calc.rateLabel("TWD"), "NT$1", "대만 라벨");
+        eq(calc.rateLabel("VND"), "100동", "동 라벨");
+        var s = calc.buildSettlement(
+          ["나", "지훈"],
+          [
+            { id: "1", title: "야시장", amount: 300, currency: "TWD", payer: "나" },
+            { id: "2", title: "버스", amount: 100000, currency: "VND", payer: "지훈" }
+          ],
+          calc.DEFAULT_RATES
+        );
+        eq(s.total, 12900 + 5500, "새 통화 합계");
+      }
+    },
+    {
+      name: "[통화] 환율 칸(여러 통화)과 기본값 대체",
+      run: function (calc) {
+        var result = calc.ratesFromFields({ JPY: "1000", USD: "1400", TWD: "50", EUR: "1500", THB: "", VND: "6" });
+        eq(result.rates.JPY, 10, "¥100=1000원");
+        eq(result.rates.USD, 1400, "$1=1400원");
+        eq(result.rates.TWD, 50, "NT$1=50원");
+        eq(result.rates.EUR, 1500, "€1=1500원");
+        eq(result.rates.THB, calc.DEFAULT_RATES.THB, "빈 칸은 기본값");
+        eq(result.fallback.THB, true, "기본값 사용 표시");
+        eq(result.rates.VND, 0.06, "100동=6원");
+        eq(result.shown.VND, 6, "칸에 되돌릴 값");
+        eq(result.shown.JPY, 1000, "엔 칸 값");
+
+        var empty = calc.ratesFromFields({});
+        eq(empty.fallback.JPY, true, "빈 값");
+        eq(empty.shown.JPY, 920, "기본 ¥100");
+        var rates = calc.sanitizeRates({ JPY: 0, TWD: -3 });
+        eq(rates.JPY, calc.DEFAULT_RATES.JPY, "0은 기본값");
+        eq(rates.TWD, calc.DEFAULT_RATES.TWD, "음수는 기본값");
+        eq(rates.VND, calc.DEFAULT_RATES.VND, "빠진 통화");
+      }
+    },
+    {
+      name: "[통화] 공개 환율 API 응답을 읽고, 실패하면 실패로 알린다",
+      run: function (calc) {
+        var payload = {
+          result: "success",
+          base_code: "KRW",
+          time_last_update_utc: "Sun, 13 Dec 2026 00:02:32 +0000",
+          rates: {
+            KRW: 1,
+            USD: 0.000755,
+            JPY: 0.121671,
+            TWD: 0.024953,
+            EUR: 0.000698,
+            THB: 0.025618,
+            VND: 19.660149
+          }
+        };
+        var good = calc.ratesFromApi(payload);
+        eq(good.ok, true, "성공");
+        near(good.rates.USD, 1324.5, 1, "달러");
+        near(good.rates.JPY, 8.22, 0.02, "엔");
+        near(good.rates.TWD, 40.08, 0.05, "대만");
+        near(good.rates.VND, 0.0509, 0.001, "동");
+        ok(good.updatedAt.indexOf("2026") !== -1, "갱신 시각");
+
+        eq(calc.ratesFromApi(null).ok, false, "빈 응답");
+        eq(calc.ratesFromApi({ result: "error" }).ok, false, "오류 응답");
+        eq(calc.ratesFromApi({ base_code: "USD", rates: { USD: 1, JPY: 150 } }).ok, false, "기준 통화가 다르면 실패");
+        eq(calc.ratesFromApi({ base_code: "KRW", rates: { USD: 0.0007 } }).ok, false, "통화가 하나뿐이면 실패");
+        eq(calc.ratesFromApi({ base_code: "KRW", rates: "x" }).ok, false, "rates 모양 오류");
+
+        var partial = calc.ratesFromApi({ base_code: "KRW", rates: { USD: 0.000755, JPY: 0.121671 } });
+        eq(partial.ok, true, "일부 통화만 와도 성공");
+        eq(partial.rates.TWD, calc.DEFAULT_RATES.TWD, "빠진 통화는 기본값");
+      }
+    },
+
+    /* ---- 5. 여행지 원터치 프리셋 ---- */
+    {
+      name: "[프리셋] 일본·미국·유럽·대만·태국·베트남이 통화·한도·팁을 갖춘다",
+      run: function (calc) {
+        var ids = {};
+        var wanted = ["japan", "usa", "europe", "taiwan", "thailand", "vietnam"];
+        wanted.forEach(function (id) {
+          var preset = calc.presetById(id);
+          ok(preset, id + " 프리셋");
+          eq(calc.isCurrency(preset.currency), true, id + " 통화");
+          ok(preset.dutyLimit > 0, id + " 면세 한도");
+          ok(preset.tip.length > 3, id + " 현지 팁");
+          ok(ids[preset.id] === undefined, "id 중복 없음");
+          ids[preset.id] = true;
+          Object.keys(preset.rates).forEach(function (code) {
+            eq(calc.isCurrency(code), true, id + " 환율 통화 " + code);
+            ok(preset.rates[code] > 0, id + " 환율 값");
+          });
+        });
+        eq(calc.presetById("japan").currency, "JPY", "일본 통화");
+        eq(calc.presetById("europe").currency, "EUR", "유럽 통화");
+        eq(calc.presetById("vietnam").currency, "VND", "베트남 통화");
+        eq(calc.presetLabel("taiwan"), "대만", "라벨");
+        eq(calc.presetMark("taiwan"), "NT$", "통화 표시");
+        eq(calc.presetMark("japan"), "¥", "통화 표시2");
+        eq(calc.isPreset("없는곳"), false, "모르는 프리셋");
+      }
+    },
+    {
+      name: "[프리셋] 프리셋을 누르면 그 통화 환율만 바뀌고 나머지는 유지된다",
+      run: function (calc) {
+        var applied = calc.applyPreset("taiwan", { JPY: 9, TWD: 0 });
+        eq(applied.TWD, calc.DEFAULT_RATES.TWD, "대만 환율 적용");
+        eq(applied.JPY, 9, "다른 통화 유지");
+        eq(applied.USD, calc.DEFAULT_RATES.USD, "빈 통화는 기본값");
+
+        var kept = calc.applyPreset("usa", { USD: 1320 });
+        eq(kept.USD, calc.DEFAULT_RATES.USD, "프리셋 기본 환율로");
+        eq(calc.applyPreset("없음", { USD: 1300 }).USD, 1300, "모르는 프리셋은 그대로");
+        eq(calc.presetById("korea").dutyLimit, calc.DUTY_LIMIT_USD, "국내 한도");
+      }
+    },
+
+    /* ---- 6. 정산 완료 체크 + 이미지 저장 ---- */
+    {
+      name: "[정산완료] 보낸 돈 체크는 금액이 바뀌면 저절로 풀린다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "숙소", amount: 10000, currency: "KRW", payer: "나" }],
+          calc.DEFAULT_RATES
+        );
+        eq(s.transfers.length, 1, "송금 1건");
+        eq(s.transfers[0].key, "지훈→나", "송금 키");
+        eq(s.transfers[0].amount, 5000, "송금액");
+
+        var done = calc.buildSettlementImage(s, { settled: { "지훈→나": 5000 } });
+        eq(done.transfers[0].done, true, "보냄 체크");
+
+        var changed = calc.buildSettlementImage(s, { settled: { "지훈→나": 4000 } });
+        eq(changed.transfers[0].done, false, "금액이 바뀌면 체크 해제");
+
+        var map = calc.normalizeSettled({ "a→b": 5000, "c→d": 0, "e→f": "x", "g→h": true });
+        eq(Object.keys(map).length, 1, "숫자 금액만 남긴다");
+        eq(map["a→b"], 5000, "금액");
+        eq(calc.normalizeSettled(null).constructor, Object, "null");
+      }
+    },
+    {
+      name: "[이미지] 정산표 이미지 내용(제목·송금·지출·꼬리말)이 만들어진다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "지훈"],
+          [
+            { id: "1", title: "라멘", amount: 1000, currency: "JPY", payer: "나", date: "2026-12-13", category: "food", participants: ["나", "지훈"] },
+            { id: "2", title: "택시", amount: 20000, currency: "KRW", payer: "나", date: "2026-12-13", category: "transport" }
+          ],
+          calc.DEFAULT_RATES
+        );
+        var model = calc.buildSettlementImage(s, {
+          tripName: "도쿄 3박",
+          dateLabel: "2026.12.13",
+          settled: { "지훈→나": 10000 }
+        });
+        eq(model.tripName, "도쿄 3박", "여행 이름");
+        eq(model.title, "트립킷 정산", "제목");
+        ok(model.headline.indexOf("총") === 0, "총액 줄");
+        ok(model.subline.indexOf("2명") !== -1, "인원 줄");
+        ok(model.rateText.indexOf("¥100") !== -1, "환율 줄");
+        eq(model.transfers.length, 1, "송금");
+        eq(model.expenses.length, 2, "지출");
+        eq(model.expenses[0].date, "12.13", "지출 날짜");
+        eq(model.expenses[0].category, "식비", "지출 분류");
+        eq(model.expenses[1].category, "교통", "지출 분류2");
+        ok(model.footer.indexOf("기기") !== -1, "꼬리말");
+
+        var many = [];
+        var i;
+        for (i = 0; i < 20; i += 1) {
+          many.push({ id: "x" + i, title: "지출" + i, amount: 1000, currency: "KRW", payer: "나" });
+        }
+        var capped = calc.buildSettlementImage(
+          calc.buildSettlement(["나", "지훈"], many, calc.DEFAULT_RATES),
+          { tripName: "긴 여행" }
+        );
+        eq(capped.expenses.length, 14, "이미지 지출은 14건까지");
+        eq(capped.moreCount, 6, "나머지는 외 N건");
+      }
+    },
+    {
+      name: "[공유] 정산 완료·여행 이름이 공유 문구에 담긴다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "지훈"],
+          [{ id: "1", title: "숙소", amount: 10000, currency: "KRW", payer: "나", date: "2026-12-13", category: "stay" }],
+          calc.DEFAULT_RATES
+        );
+        var text = calc.buildShareText(s, { tripName: "도쿄 3박", dateLabel: "2026.12.13", settled: { "지훈→나": 5000 } });
+        ok(text.indexOf("도쿄 3박") !== -1, "여행 이름");
+        ok(text.indexOf("✓ 완료") !== -1, "보냄 표시");
+        ok(text.indexOf("🏨") !== -1, "분류 표시");
+        ok(text.indexOf("12.13") !== -1, "날짜 표시");
+        eq(text.indexOf("✓ 완료", text.indexOf("✓ 완료") + 1), -1, "완료 표시는 한 번");
+      }
     }
   ];
 

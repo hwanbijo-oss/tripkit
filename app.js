@@ -8,18 +8,24 @@
   if (!Calc) return;
 
   var KEYS = {
-    members: "tripkit.members.v1",
-    expenses: "tripkit.expenses.v1",
-    rates: "tripkit.rates.v1",
-    course: "tripkit.course.v1",
-    stops: "tripkit.stops.v1",
-    checks: "tripkit.checks.v1",
-    duty: "tripkit.duty.v1",
+    store: "tripkit.trips.v2",
     panel: "tripkit.panel.v1",
-    lastEntry: "tripkit.lastEntry.v1"
+    lastEntry: "tripkit.lastEntry.v1",
+    air: "tripkit.air.v1",
+    legacy: {
+      members: "tripkit.members.v1",
+      expenses: "tripkit.expenses.v1",
+      rates: "tripkit.rates.v1",
+      course: "tripkit.course.v1",
+      stops: "tripkit.stops.v1",
+      checks: "tripkit.checks.v1",
+      duty: "tripkit.duty.v1"
+    }
   };
 
-  var DEFAULT_MEMBERS = ["나", "친구 1", "친구 2"];
+  var RATE_API = "https://open.er-api.com/v6/latest/KRW";
+
+  var DEFAULT_MEMBERS = Calc.DEFAULT_MEMBERS;
 
   /* ---------------- 저장소 (localStorage 안전 래퍼) ---------------- */
   var memory = {};
@@ -63,28 +69,65 @@
     return node;
   }
 
-  var toastTimer = null;
-  function toast(message) {
-    var box = $("toast");
-    if (!box) return;
-    box.textContent = message;
-    box.classList.add("show");
-    if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(function () {
-      box.classList.remove("show");
-    }, 2600);
-  }
-
-  function todayLabel() {
+  function todayValue() {
     var d = new Date();
     var mm = String(d.getMonth() + 1);
     var dd = String(d.getDate());
-    return d.getFullYear() + "." + mm + "." + dd;
+    if (mm.length < 2) mm = "0" + mm;
+    if (dd.length < 2) dd = "0" + dd;
+    return d.getFullYear() + "-" + mm + "-" + dd;
+  }
+
+  function todayLabel() {
+    return todayValue().replace(/-/g, ".");
+  }
+
+  /* ---------------- 토스트 (되돌리기 버튼 지원) ---------------- */
+  var toastTimer = null;
+  var toastAction = null;
+
+  function hideToast() {
+    var box = $("toast");
+    var act = $("toastAct");
+    if (box) box.classList.remove("show");
+    if (act) act.hidden = true;
+    toastAction = null;
+  }
+
+  function toast(message, options) {
+    var box = $("toast");
+    var label = $("toastMsg");
+    var act = $("toastAct");
+    if (!box || !label || !act) return;
+    var opts = options && typeof options === "object" ? options : {};
+    label.textContent = message;
+    if (typeof opts.action === "function") {
+      act.hidden = false;
+      act.textContent = opts.actionLabel || "되돌리기";
+      toastAction = opts.action;
+    } else {
+      act.hidden = true;
+      toastAction = null;
+    }
+    box.classList.add("show");
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(hideToast, opts.duration || (toastAction ? 4000 : 2600));
+  }
+
+  function setupToast() {
+    var act = $("toastAct");
+    if (!act) return;
+    act.addEventListener("click", function () {
+      var run = toastAction;
+      hideToast();
+      if (run) run();
+    });
   }
 
   /* ---------------- 두 번 누르기 방지 ---------------- */
   /* 모바일에서 같은 항목을 빠르게 두 번 누르면 클릭이 두 번 들어와
-     체크가 켜졌다가 곧바로 꺼진다. 같은 항목은 짧은 시간 안의 두 번째 누름을 무시한다. */
+     체크가 켜졌다가 곧바로 꺼진다. 같은 항목은 짧은 시간 안의 두 번째 누름을 무시한다.
+     지출 ✕는 목록이 다시 그려져 아래 항목이 그 자리로 올라오므로 "삭제" 자체를 잠깐 잠근다. */
   var TAP_GUARD_MS = 400;
   var lastTap = Object.create(null);
 
@@ -95,19 +138,83 @@
     return true;
   }
 
-  /* ---------------- 상태 ---------------- */
+  /* ---------------- 여행 장부 저장소 ---------------- */
+  var store = Calc.normalizeStore(readJSON(KEYS.store, null));
+  if (!store) {
+    // 처음 쓰거나 예전 버전(단일 장부)에서 올라온 사람: 한 번만 옮겨 담는다.
+    var legacySeed = {};
+    Object.keys(KEYS.legacy).forEach(function (name) {
+      legacySeed[name] = readJSON(KEYS.legacy[name], null);
+    });
+    store = Calc.migrateLegacy(legacySeed, { name: "내 여행", now: Date.now() });
+    writeJSON(KEYS.store, store);
+  }
+
+  function currentTrip() {
+    var trip = Calc.findTrip(store, store.activeId);
+    if (!trip) {
+      trip = store.trips[0];
+      store.activeId = trip.id;
+    }
+    return trip;
+  }
+
+  function saveStore() {
+    writeJSON(KEYS.store, store);
+  }
+
+  /* 화면이 쓰는 값은 지금 여행 하나의 사본이다. 바꾼 뒤 saveLedger()로 여행에 되돌려 담는다. */
   var state = {
-    members: Calc.normalizeMembers(readJSON(KEYS.members, DEFAULT_MEMBERS)),
-    expenses: readJSON(KEYS.expenses, []),
-    rates: Calc.sanitizeRates(readJSON(KEYS.rates, Calc.DEFAULT_RATES)),
+    members: [],
+    expenses: [],
+    rates: Calc.sanitizeRates(null),
+    settled: {},
+    stops: {},
+    checks: {},
+    course: { city: "", style: "" },
+    duty: 0,
+    dutyLimit: Calc.DUTY_LIMIT_USD,
+    preset: "",
+    rateSource: "default",
+    rateUpdatedAt: "",
     settlement: null
   };
-  if (!state.members.length) state.members = DEFAULT_MEMBERS.slice();
+
+  function pullTrip() {
+    var trip = currentTrip();
+    state.members = trip.members;
+    state.expenses = trip.expenses;
+    state.rates = trip.rates;
+    state.settled = trip.settled;
+    state.stops = trip.stops;
+    state.checks = trip.checks;
+    state.course = trip.course;
+    state.duty = trip.duty;
+    state.dutyLimit = trip.dutyLimit;
+    state.preset = trip.preset;
+    state.rateSource = trip.rateSource;
+    state.rateUpdatedAt = trip.rateUpdatedAt;
+  }
+
+  function pushTrip() {
+    var trip = currentTrip();
+    trip.members = state.members;
+    trip.expenses = state.expenses;
+    trip.rates = state.rates;
+    trip.settled = state.settled;
+    trip.stops = state.stops;
+    trip.checks = state.checks;
+    trip.course = state.course;
+    trip.duty = state.duty;
+    trip.dutyLimit = state.dutyLimit;
+    trip.preset = state.preset;
+    trip.rateSource = state.rateSource;
+    trip.rateUpdatedAt = state.rateUpdatedAt;
+    saveStore();
+  }
 
   function saveLedger() {
-    writeJSON(KEYS.members, state.members);
-    writeJSON(KEYS.expenses, state.expenses);
-    writeJSON(KEYS.rates, state.rates);
+    pushTrip();
   }
 
   /* ---------------- 코스 데이터 ---------------- */
@@ -304,6 +411,166 @@
     });
   }
 
+  /* ---------------- 여행 장부 ---------------- */
+  function renderTrips() {
+    var box = $("tripChips");
+    box.textContent = "";
+    store.trips.forEach(function (trip) {
+      var li = document.createElement("li");
+      var active = trip.id === store.activeId;
+      var btn = el("button", "chip chip-trip" + (active ? " active" : ""));
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.setAttribute("aria-label", trip.name + (active ? " (지금 장부)" : " 장부로 바꾸기"));
+      btn.appendChild(el("span", "chip-name", trip.name));
+      if (trip.expenses.length) btn.appendChild(el("span", "chip-num", trip.expenses.length));
+      btn.addEventListener("click", function () {
+        if (trip.id === store.activeId) return;
+        store.activeId = trip.id;
+        saveStore();
+        pullTrip();
+        normalizeTripUI();
+        renderAll();
+        resetExpenseForm();
+        toast("'" + trip.name + "' 여행으로 바뀌었어요");
+      });
+      li.appendChild(btn);
+      box.appendChild(li);
+    });
+    $("tripCount").textContent = store.trips.length + "개";
+    $("tripDelete").hidden = store.trips.length < 2;
+    $("tripTag").textContent = currentTrip().name;
+  }
+
+  function addTrip(name) {
+    var trip = Calc.makeTrip({ name: name, now: Date.now() });
+    store.trips.push(trip);
+    store.activeId = trip.id;
+    saveStore();
+    pullTrip();
+    normalizeTripUI();
+    renderAll();
+    resetExpenseForm();
+    toast("'" + trip.name + "' 여행 장부를 만들었어요");
+  }
+
+  function deleteTrip() {
+    if (store.trips.length <= 1) {
+      toast("여행이 하나뿐이라 지울 수 없어요. 새 여행을 먼저 만들어 주세요.");
+      return;
+    }
+    var trip = currentTrip();
+    var ask =
+      "'" + trip.name + "' 여행을 지울까요?\n" +
+      "지출 " + trip.expenses.length + "건 · 코스 체크 " + Object.keys(trip.stops).length + "개 · 체크리스트 기록도 함께 지워져요.";
+    if (!window.confirm(ask)) return;
+
+    var index = store.trips.indexOf(trip);
+    store.trips.splice(index, 1);
+    store.activeId = store.trips[Math.min(index, store.trips.length - 1)].id;
+    saveStore();
+    pullTrip();
+    normalizeTripUI();
+    renderAll();
+    resetExpenseForm();
+    toast("'" + trip.name + "' 여행을 지웠어요", {
+      actionLabel: "↩︎ 되돌리기",
+      action: function () {
+        if (Calc.findTrip(store, trip.id)) {
+          toast("이미 되돌렸어요.");
+          return;
+        }
+        if (store.trips.length >= Calc.MAX_TRIPS) {
+          toast("여행이 너무 많아 되돌릴 수 없어요.");
+          return;
+        }
+        store.trips.splice(Math.min(index, store.trips.length), 0, trip);
+        store.activeId = trip.id;
+        saveStore();
+        pullTrip();
+        normalizeTripUI();
+        renderAll();
+        resetExpenseForm();
+        toast("'" + trip.name + "' 여행을 되돌렸어요");
+      },
+      duration: 5000
+    });
+  }
+
+  function setupTrips() {
+    $("tripForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var input = $("tripInput");
+      var name = input.value.trim().replace(/\s+/g, " ");
+      if (!name) {
+        input.focus();
+        toast("여행 이름을 적어 주세요.");
+        return;
+      }
+      if (store.trips.length >= Calc.MAX_TRIPS) {
+        toast("여행은 " + Calc.MAX_TRIPS + "개까지 만들 수 있어요.");
+        return;
+      }
+      var dup = store.trips.some(function (t) {
+        return t.name === name;
+      });
+      if (dup) {
+        toast("같은 이름의 여행이 있어요. 다른 이름으로 만들어 주세요.");
+        input.select();
+        return;
+      }
+      input.value = "";
+      addTrip(name);
+    });
+
+    $("tripDelete").addEventListener("click", deleteTrip);
+  }
+
+  /* ---------------- 여행지 프리셋 ---------------- */
+  function renderPresets() {
+    var box = $("presetChips");
+    box.textContent = "";
+    Calc.PRESETS.forEach(function (preset) {
+      var on = state.preset === preset.id;
+      var btn = el("button", "chip" + (on ? " active" : ""), preset.name + " " + Calc.presetMark(preset));
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.addEventListener("click", function () {
+        usePreset(preset);
+      });
+      box.appendChild(btn);
+    });
+    var preset = Calc.presetById(state.preset);
+    $("presetPill").textContent = preset ? preset.name + " · " + Calc.presetMark(preset) : "선택 안 함";
+    $("presetNote").textContent = preset
+      ? preset.tip + " · 면세 한도 $" + state.dutyLimit
+      : "여행지를 한 번 누르면 통화·환율·면세 한도·현지 팁이 한 번에 맞춰져요.";
+  }
+
+  function usePreset(preset) {
+    if (!tapAllowed("preset:" + preset.id)) return;
+    var keptLive = state.rateSource === "live" && preset.id !== "korea";
+    if (!keptLive) {
+      state.rates = Calc.applyPreset(preset, state.rates);
+      state.rateSource = "preset";
+      state.rateUpdatedAt = "";
+    }
+    state.preset = preset.id;
+    state.dutyLimit = preset.dutyLimit > 0 ? preset.dutyLimit : Calc.DUTY_LIMIT_USD;
+    saveLedger();
+    renderPresets();
+    renderRates();
+    renderSettlement();
+    renderDuty();
+    resetExpenseForm();
+    if (Calc.isCurrency(preset.currency)) $("expenseCurrency").value = preset.currency;
+    toast(preset.name + " 세팅을 적용했어요" + (keptLive ? " · 실시간 환율은 그대로" : ""));
+  }
+
+  function setupPresets() {
+    // 칩은 renderPresets에서 만들며 각자 핸들러를 가진다.
+  }
+
   /* ---------------- 멤버 ---------------- */
   function renderMembers() {
     var chips = $("memberChips");
@@ -354,6 +621,7 @@
       saveLedger();
       input.value = "";
       renderMembers();
+      renderParticipants();
       renderSettlement();
       toast(name + " 님을 추가했어요.");
     });
@@ -381,13 +649,97 @@
       state.members = state.members.filter(function (m) {
         return m !== name;
       });
+      delete picks[name];
       saveLedger();
       renderAll();
       toast(name + " 님을 목록에서 뺐어요.");
     });
   }
 
+  /* ---------------- 지출 참여자 고르기 ---------------- */
+  var picks = Object.create(null); // 이름 → false 로 두면 "이번 지출에서 빠짐"
+
+  function participantNames() {
+    return state.members.filter(function (name) {
+      return picks[name] !== false;
+    });
+  }
+
+  function renderParticipants() {
+    var box = $("partChips");
+    box.textContent = "";
+    state.members.forEach(function (name) {
+      var on = picks[name] !== false;
+      var btn = el("button", "chip part-chip" + (on ? " active" : ""), (on ? "✓ " : "") + name);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.setAttribute("aria-label", name + (on ? " 참여, 누르면 빼기" : " 빠짐, 누르면 넣기"));
+      btn.addEventListener("click", function () {
+        if (!tapAllowed("part:" + name)) return;
+        if (picks[name] === false) delete picks[name];
+        else picks[name] = false;
+        renderParticipants();
+      });
+      box.appendChild(btn);
+    });
+
+    var all = participantNames().length;
+    var chip = el("button", "chip part-all" + (all === state.members.length ? " active" : ""), "전원");
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", all === state.members.length ? "true" : "false");
+    chip.addEventListener("click", function () {
+      picks = Object.create(null);
+      renderParticipants();
+    });
+    box.appendChild(chip);
+
+    $("partCount").textContent = all + "명";
+  }
+
   /* ---------------- 지출 ---------------- */
+  function renderCurrencyOptions() {
+    var select = $("expenseCurrency");
+    var previous = select.value;
+    select.textContent = "";
+    Calc.CURRENCY_ORDER.forEach(function (code) {
+      var info = Calc.CURRENCY_INFO[code];
+      var option = document.createElement("option");
+      option.value = code;
+      option.textContent = info.symbol + " " + info.name.replace(/^(대한민국|미국|일본|대만|태국|베트남)\s*/, "");
+      select.appendChild(option);
+    });
+    if (previous && Calc.isCurrency(previous)) select.value = previous;
+  }
+
+  function renderCategoryOptions() {
+    var select = $("expenseCategory");
+    var previous = select.value;
+    select.textContent = "";
+    Calc.CATEGORIES.forEach(function (cat) {
+      var option = document.createElement("option");
+      option.value = cat.id;
+      option.textContent = cat.emoji + " " + cat.name;
+      select.appendChild(option);
+    });
+    select.value = Calc.isCategory(previous) ? previous : "food";
+  }
+
+  function resetExpenseForm() {
+    $("expenseDate").value = todayValue();
+    var last = readJSON(KEYS.lastEntry, null);
+    var preset = Calc.presetById(state.preset);
+    var code = preset && Calc.isCurrency(preset.currency) ? preset.currency : "";
+    if (!code && last && Calc.isCurrency(last.currency)) code = last.currency;
+    $("expenseCurrency").value = code || "KRW";
+    $("expenseCategory").value = last && Calc.isCategory(last.category) ? last.category : "food";
+    picks = Object.create(null);
+    renderParticipants();
+    var payerSelect = $("expensePayer");
+    if (last && typeof last.payer === "string" && state.members.indexOf(last.payer) !== -1) {
+      payerSelect.value = last.payer;
+    }
+  }
+
   function setupExpenses() {
     var form = $("expenseForm");
     form.addEventListener("submit", function (ev) {
@@ -423,34 +775,42 @@
         toast("결제한 멤버를 먼저 추가해주세요.");
         return;
       }
+      var parts = participantNames();
+      if (!parts.length) {
+        toast("정산에 참여할 사람을 한 명 이상 골라 주세요.");
+        return;
+      }
 
+      var category = $("expenseCategory").value;
+      var date = Calc.normalizeDate($("expenseDate").value);
       state.expenses.unshift({
         id: "ex-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
         title: title.slice(0, 40),
         amount: Math.round(amount * 100) / 100,
         currency: $("expenseCurrency").value,
-        payer: payer
+        payer: payer,
+        date: date,
+        category: Calc.isCategory(category) ? category : "etc",
+        participants: parts
       });
-      writeJSON(KEYS.lastEntry, { currency: $("expenseCurrency").value, payer: payer });
+      writeJSON(KEYS.lastEntry, {
+        currency: $("expenseCurrency").value,
+        payer: payer,
+        category: Calc.isCategory(category) ? category : "etc"
+      });
       saveLedger();
       renderSettlement();
 
       titleInput.value = "";
       amountInput.value = "";
       titleInput.focus();
-      toast("지출을 추가했어요.");
+      toast(parts.length < state.members.length ? parts.length + "명끼리 나눌 지출로 추가했어요." : "지출을 추가했어요.");
     });
 
     $("expenseList").addEventListener("click", function (ev) {
       var btn = ev.target.closest ? ev.target.closest(".del-btn") : null;
       if (!btn) return;
-      var id = btn.getAttribute("data-id");
-      state.expenses = state.expenses.filter(function (e) {
-        return !e || String(e.id) !== id;
-      });
-      saveLedger();
-      renderSettlement();
-      toast("지출을 지웠어요.");
+      deleteExpense(btn.getAttribute("data-id"));
     });
 
     $("clearBtn").addEventListener("click", function () {
@@ -458,18 +818,75 @@
         toast("지울 지출이 없어요.");
         return;
       }
-      if (!window.confirm("지출 내역 " + state.expenses.length + "건을 모두 지울까요? 되돌릴 수 없어요.")) return;
+      if (!window.confirm("지출 내역 " + state.expenses.length + "건을 모두 지울까요?")) return;
+      var backup = state.expenses.slice();
       state.expenses = [];
       saveLedger();
       renderSettlement();
-      toast("지출 내역을 비웠어요.");
+      toast(backup.length + "건을 지웠어요", {
+        actionLabel: "↩︎ 되돌리기",
+        action: function () {
+          if (state.expenses.length) {
+            toast("이미 다른 지출을 적었어요. 되돌리지 않았어요.");
+            return;
+          }
+          state.expenses = backup;
+          saveLedger();
+          renderSettlement();
+          toast("지출 " + backup.length + "건을 되돌렸어요");
+        },
+        duration: 4000
+      });
     });
 
     $("copyBtn").addEventListener("click", function () {
-      var text = Calc.buildShareText(state.settlement || Calc.buildSettlement(state.members, state.expenses, state.rates), {
-        dateLabel: todayLabel()
+      var settlement = state.settlement || Calc.buildSettlement(state.members, state.expenses, state.rates);
+      var text = Calc.buildShareText(settlement, {
+        dateLabel: todayLabel(),
+        tripName: currentTrip().name,
+        settled: state.settled
       });
       copyText(text);
+    });
+
+    $("imgBtn").addEventListener("click", saveSettlementImage);
+  }
+
+  function deleteExpense(id) {
+    // 목록이 다시 그려지면 아래 항목이 ✕ 자리로 올라온다. 연속 클릭은 통째로 무시한다.
+    if (!tapAllowed("del") || !tapAllowed("del:" + id)) return;
+    var index = -1;
+    for (var i = 0; i < state.expenses.length; i += 1) {
+      if (String(state.expenses[i].id) === String(id)) {
+        index = i;
+        break;
+      }
+    }
+    if (index === -1) return;
+
+    var removed = state.expenses[index];
+    state.expenses = state.expenses.slice(0, index).concat(state.expenses.slice(index + 1));
+    saveLedger();
+    renderSettlement();
+
+    toast("‘" + removed.title + "’ 지출을 지웠어요", {
+      actionLabel: "↩︎ 되돌리기",
+      action: function () {
+        var exists = state.expenses.some(function (e) {
+          return String(e.id) === String(removed.id);
+        });
+        if (exists) {
+          toast("이미 되돌렸어요.");
+          return;
+        }
+        var next = state.expenses.slice();
+        next.splice(Math.min(index, next.length), 0, removed);
+        state.expenses = next;
+        saveLedger();
+        renderSettlement();
+        toast("지출을 되돌렸어요");
+      },
+      duration: 4000
     });
   }
 
@@ -479,7 +896,7 @@
     state.settlement = s;
 
     $("totalPill").textContent = s.count ? "총 " + Calc.formatWon(s.total) : "아직 지출 없음";
-    $("ratePill").textContent = "¥100 " + Calc.formatInt(s.rates.JPY * 100) + "원";
+    renderRatePills();
 
     var box = $("settleBox");
     box.textContent = "";
@@ -489,20 +906,48 @@
     } else {
       var head = el("div", "settle-row");
       head.appendChild(el("span", "settle-k", "1인당"));
-      head.appendChild(el("span", "mono", Calc.formatWon(s.perPerson) + " · " + s.members.length + "명"));
+      head.appendChild(
+        el("span", "mono", Calc.formatWon(s.perPerson) + " · " + s.members.length + "명" + (s.partial ? " (전원 기준)" : ""))
+      );
       box.appendChild(head);
 
       if (s.transfers.length) {
         s.transfers.forEach(function (t) {
-          var row = el("div", "settle-row");
+          var done = Calc.toNumber(state.settled[t.key]) === t.amount;
+          var row = el("div", "settle-row transfer" + (done ? " transfer-done" : ""));
           var who = el("span", "settle-who");
           who.appendChild(el("b", null, t.from));
           who.appendChild(document.createTextNode(" → "));
           who.appendChild(el("b", null, t.to));
           row.appendChild(who);
-          row.appendChild(el("span", "mono settle-amt", Calc.formatWon(t.amount)));
+          var right = el("span", "transfer-right");
+          right.appendChild(el("span", "mono settle-amt", Calc.formatWon(t.amount)));
+          var toggle = el("button", "settle-done" + (done ? " on" : ""), done ? "✓ 완료" : "완료");
+          toggle.type = "button";
+          toggle.setAttribute("aria-pressed", done ? "true" : "false");
+          toggle.setAttribute("aria-label", t.from + " → " + t.to + " " + Calc.formatWon(t.amount) + (done ? " 보냄 취소" : " 보냄 체크"));
+          toggle.addEventListener("click", function () {
+            if (!tapAllowed("settle:" + t.key)) return;
+            if (Calc.toNumber(state.settled[t.key]) === t.amount) delete state.settled[t.key];
+            else state.settled[t.key] = t.amount;
+            saveLedger();
+            renderSettlement();
+          });
+          right.appendChild(toggle);
+          row.appendChild(right);
           box.appendChild(row);
         });
+
+        var remaining = s.transfers.filter(function (t) {
+          return Calc.toNumber(state.settled[t.key]) !== t.amount;
+        }).length;
+        if (!remaining) {
+          box.appendChild(el("p", "settle-all-done", "🎉 정산 완료! 보낼 돈을 모두 보냈어요."));
+        } else {
+          box.appendChild(
+            el("p", "empty", "‘완료’를 누르면 보낸 돈으로 표시돼요. " + (s.transfers.length - remaining) + " / " + s.transfers.length + " 완료")
+          );
+        }
       } else {
         box.appendChild(el("p", "empty", "보낼 돈이 없어요. 이미 딱 맞았어요!"));
       }
@@ -514,7 +959,11 @@
       }
     }
 
-    $("shareText").textContent = Calc.buildShareText(s, { dateLabel: todayLabel() });
+    $("shareText").textContent = Calc.buildShareText(s, {
+      dateLabel: todayLabel(),
+      tripName: currentTrip().name,
+      settled: state.settled
+    });
     renderExpenseList(s);
   }
 
@@ -527,10 +976,26 @@
       var li = document.createElement("li");
       li.className = "exp-item";
 
+      var cat = Calc.categoryOf(e.category);
+      var when = Calc.shortDate(e.date);
+      var money = e.currency !== "KRW" ? Calc.formatMoney(e.amount, e.currency) : "";
+      var shareNote =
+        e.participants.length && e.participants.length < settlement.members.length
+          ? " · " + e.participants.length + "명이 나눔"
+          : "";
+
       var body = el("div", "exp-body");
       body.appendChild(el("div", "exp-title", e.title));
       body.appendChild(
-        el("div", "exp-sub", e.payer + " 결제 · " + Calc.formatMoney(e.amount, e.currency))
+        el(
+          "div",
+          "exp-sub",
+          [when, cat.emoji + " " + cat.name, money, e.payer + " 결제" + shareNote]
+            .filter(function (part) {
+              return !!part;
+            })
+            .join(" · ")
+        )
       );
       li.appendChild(body);
 
@@ -547,23 +1012,333 @@
     });
   }
 
+  /* ---------------- 정산표 이미지 (Canvas → PNG) ---------------- */
+  var IMG = {
+    width: 720,
+    pad: 40,
+    header: 176,
+    gapTop: 16,
+    sub: 28,
+    rateGap: 8,
+    rate: 22,
+    divider: 22,
+    sectionHead: 34,
+    transferRow: 42,
+    expenseRow: 46,
+    moreRow: 26,
+    footer: 62,
+    scale: 2
+  };
+
+  function imageFont(size, weight) {
+    return (weight || 700) + " " + size + "px " +
+      "-apple-system, BlinkMacSystemFont, \"Apple SD Gothic Neo\", \"Noto Sans KR\", \"Malgun Gothic\", sans-serif";
+  }
+
+  function limitText(ctx, text, maxWidth) {
+    var value = String(text === undefined || text === null ? "" : text);
+    if (ctx.measureText(value).width <= maxWidth) return value;
+    var cut = value;
+    while (cut.length > 1 && ctx.measureText(cut + "…").width > maxWidth) cut = cut.slice(0, -1);
+    return cut + "…";
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    var radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+
+  function measureSettlementImage(model) {
+    var y = IMG.header + IMG.gapTop;
+    if (model.subline) y += IMG.sub;
+    if (model.rateText) y += IMG.rateGap + IMG.rate;
+    y += IMG.divider;
+    y += IMG.sectionHead;
+    y += model.transfers.length ? model.transfers.length * IMG.transferRow : 26;
+    if (model.expenses.length) {
+      y += 14 + IMG.sectionHead;
+      y += model.expenses.length * IMG.expenseRow;
+      if (model.moreCount) y += IMG.moreRow;
+    }
+    y += IMG.footer;
+    return Math.round(y);
+  }
+
+  function drawSettlementImage(model) {
+    var W = IMG.width;
+    var pad = IMG.pad;
+    var innerW = W - pad * 2;
+    var H = measureSettlementImage(model);
+    var scale = IMG.scale;
+
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return canvas;
+    ctx.scale(scale, scale);
+    ctx.textBaseline = "alphabetic";
+
+    // 바탕 (둥근 모서리)
+    roundRect(ctx, 0, 0, W, H, 26);
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+
+    // 상단 띠
+    var grad = ctx.createLinearGradient(0, 0, W, IMG.header);
+    grad.addColorStop(0, "#0c4a6e");
+    grad.addColorStop(1, "#0369a1");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, IMG.header);
+
+    ctx.fillStyle = "rgba(255,255,255,0.78)";
+    ctx.font = imageFont(14, 800);
+    ctx.fillText("TRIPKIT · 여행 정산표", pad, 44);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = imageFont(27, 800);
+    ctx.fillText(limitText(ctx, model.tripName || "내 여행", innerW), pad, 82);
+
+    ctx.fillStyle = "rgba(255,255,255,0.82)";
+    ctx.font = imageFont(15, 600);
+    ctx.fillText(model.dateLabel || "", pad, 108);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = imageFont(38, 900);
+    ctx.fillText(limitText(ctx, model.headline, innerW), pad, 158);
+
+    var cursor = IMG.header + IMG.gapTop;
+    ctx.fillStyle = "#5b687a";
+    ctx.font = imageFont(15, 600);
+    if (model.subline) {
+      cursor += IMG.sub;
+      ctx.fillText(limitText(ctx, model.subline, innerW), pad, cursor);
+    }
+    if (model.rateText) {
+      cursor += IMG.rateGap;
+      ctx.fillStyle = "#8794a5";
+      ctx.font = imageFont(13, 600);
+      cursor += IMG.rate;
+      ctx.fillText(limitText(ctx, model.rateText, innerW), pad, cursor);
+    }
+
+    cursor += IMG.divider;
+    ctx.strokeStyle = "rgba(15,23,42,0.10)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(pad, cursor);
+    ctx.lineTo(W - pad, cursor);
+    ctx.stroke();
+
+    // 보낼 돈
+    cursor += IMG.sectionHead;
+    ctx.fillStyle = "#0f172a";
+    ctx.font = imageFont(17, 800);
+    ctx.fillText("보낼 돈", pad, cursor);
+
+    if (!model.transfers.length) {
+      cursor += 26;
+      ctx.fillStyle = "#5b687a";
+      ctx.font = imageFont(14, 600);
+      ctx.fillText("보낼 돈이 없어요", pad, cursor);
+    } else {
+      model.transfers.forEach(function (t) {
+        var rowTop = cursor + 6;
+        if (t.done) {
+          ctx.fillStyle = "#0d9488";
+          ctx.font = imageFont(14, 800);
+          ctx.fillText("✓", pad, rowTop + 22);
+        }
+        ctx.fillStyle = t.done ? "#5b687a" : "#0f172a";
+        ctx.font = imageFont(16, 700);
+        ctx.fillText(limitText(ctx, t.text, innerW - 200), pad + 24, rowTop + 22);
+        ctx.fillStyle = t.done ? "#5b687a" : "#0369a1";
+        ctx.font = imageFont(17, 800);
+        var amountW = ctx.measureText(t.amount).width;
+        ctx.fillText(t.amount, W - pad - amountW, rowTop + 22);
+        cursor += IMG.transferRow;
+      });
+    }
+
+    // 지출 내역
+    if (model.expenses.length) {
+      cursor += 14 + IMG.sectionHead;
+      ctx.fillStyle = "#0f172a";
+      ctx.font = imageFont(17, 800);
+      ctx.fillText("지출 내역", pad, cursor);
+
+      model.expenses.forEach(function (e) {
+        var rowTop = cursor + 4;
+        ctx.fillStyle = "#0f172a";
+        ctx.font = imageFont(15, 700);
+        ctx.fillText(limitText(ctx, e.title, innerW - 190), pad, rowTop + 18);
+
+        var sub = [e.date, e.category].filter(Boolean).join(" · ") + " · " + e.payer + " 결제" + (e.participants ? " · " + e.participants : "");
+        ctx.fillStyle = "#8794a5";
+        ctx.font = imageFont(12, 600);
+        ctx.fillText(limitText(ctx, sub, innerW - 190), pad, rowTop + 36);
+
+        ctx.fillStyle = "#0f172a";
+        ctx.font = imageFont(15, 800);
+        var amtW = ctx.measureText(e.amount).width;
+        ctx.fillText(e.amount, W - pad - amtW, rowTop + 18);
+        if (e.krw) {
+          ctx.fillStyle = "#8794a5";
+          ctx.font = imageFont(11, 600);
+          var krwW = ctx.measureText(e.krw).width;
+          ctx.fillText(e.krw, W - pad - krwW, rowTop + 35);
+        }
+        cursor += IMG.expenseRow;
+      });
+
+      if (model.moreCount) {
+        cursor += IMG.moreRow;
+        ctx.fillStyle = "#5b687a";
+        ctx.font = imageFont(12, 600);
+        ctx.fillText("외 " + model.moreCount + "건", pad, cursor - 6);
+      }
+    }
+
+    // 꼬리말
+    cursor += IMG.footer - 30;
+    ctx.strokeStyle = "rgba(15,23,42,0.10)";
+    ctx.beginPath();
+    ctx.moveTo(pad, cursor);
+    ctx.lineTo(W - pad, cursor);
+    ctx.stroke();
+    ctx.fillStyle = "#8794a5";
+    ctx.font = imageFont(12, 600);
+    ctx.fillText(limitText(ctx, "트립킷 · " + model.footer, innerW), pad, cursor + 26);
+
+    ctx.restore();
+    return canvas;
+  }
+
+  function saveSettlementImage() {
+    var settlement = state.settlement || Calc.buildSettlement(state.members, state.expenses, state.rates);
+    if (!settlement.count) {
+      toast("지출을 먼저 적어 주세요.");
+      return;
+    }
+    var model = Calc.buildSettlementImage(settlement, {
+      tripName: currentTrip().name,
+      dateLabel: todayLabel(),
+      settled: state.settled
+    });
+    var canvas;
+    try {
+      canvas = drawSettlementImage(model);
+    } catch (e) {
+      toast("이미지를 만들지 못했어요. 공유 문구를 대신 복사해 주세요.");
+      return;
+    }
+    var url = canvas.toDataURL("image/png");
+    var preview = $("shotPreview");
+    if (preview) {
+      preview.src = url;
+      $("shotPreviewWrap").hidden = false;
+    }
+    try {
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = "tripkit-settlement-" + todayValue().replace(/-/g, "") + ".png";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (e) {
+      /* 다운로드가 막히면 미리 보기 이미지를 길게 눌러 저장하게 둔다 */
+    }
+    toast("정산표 이미지를 만들었어요. 아래 미리 보기에서 길게 눌러 저장할 수도 있어요.");
+  }
+
   /* ---------------- 환율 ---------------- */
-  function rateText(rates) {
-    return "¥100 " + Calc.formatInt(rates.JPY * 100) + "원 · $1 " + Calc.formatInt(rates.USD) + "원";
+  function rateDisplayValue(code) {
+    var unit = Calc.rateUnit(code);
+    var value = state.rates[code] * unit;
+    return String(Math.round(value * 1000) / 1000);
+  }
+
+  function mainCurrency() {
+    var preset = Calc.presetById(state.preset);
+    if (preset && Calc.isCurrency(preset.currency)) return preset.currency;
+    return "JPY";
+  }
+
+  function rateSummary() {
+    var code = mainCurrency();
+    if (code === "KRW") return "원화 장부";
+    var unit = Calc.rateUnit(code);
+    return Calc.rateLabel(code) + " " + Calc.formatInt(state.rates[code] * unit, 2) + "원";
+  }
+
+  function renderRatePills() {
+    $("ratePillSub").textContent = rateSummary();
+    $("ratePill").textContent = rateSummary();
+    var updated = $("rateUpdated");
+    if (!updated) return;
+    if (state.rateSource === "live" && state.rateUpdatedAt) {
+      updated.textContent = "실시간 환율 · " + state.rateUpdatedAt;
+    } else if (state.rateSource === "manual") {
+      updated.textContent = "직접 입력한 환율";
+    } else if (state.rateSource === "preset") {
+      updated.textContent = "프리셋 기본 환율 · 자동 조회로 실제 환율을 받아오세요";
+    } else {
+      updated.textContent = "기본 환율";
+    }
+  }
+
+  function renderRateFields() {
+    var box = $("rateFields");
+    box.textContent = "";
+    Calc.CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW") return;
+      var field = el("div", "field");
+      var id = "rate" + code;
+      var label = el("label", "label", Calc.rateLabel(code) + " 당 원");
+      label.setAttribute("for", id);
+      var input = document.createElement("input");
+      input.className = "input";
+      input.id = id;
+      input.type = "number";
+      input.inputMode = "decimal";
+      input.min = "0.001";
+      input.step = "0.001";
+      input.setAttribute("aria-label", Calc.rateLabel(code) + " 당 원화 환율");
+      field.appendChild(label);
+      field.appendChild(input);
+      box.appendChild(field);
+    });
   }
 
   function renderRates() {
-    $("rateJpy").value = String(Math.round(state.rates.JPY * 100 * 10) / 10);
-    $("rateUsd").value = String(Math.round(state.rates.USD));
-    $("ratePillSub").textContent = rateText(state.rates);
-    $("ratePill").textContent = "¥100 " + Calc.formatInt(state.rates.JPY * 100) + "원";
-    renderRateFallback({ jpy: false, usd: false });
+    Calc.CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW") return;
+      var input = $("rate" + code);
+      if (input) input.value = rateDisplayValue(code);
+    });
+    renderRatePills();
+    renderRateFallback({});
   }
 
   function rateFallbackNotice(fallback) {
     var parts = [];
-    if (fallback.jpy) parts.push("¥100 " + Calc.formatWon(Calc.DEFAULT_RATES.JPY * 100));
-    if (fallback.usd) parts.push("$1 " + Calc.formatWon(Calc.DEFAULT_RATES.USD));
+    Calc.CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW" || !fallback[code]) return;
+      var unit = Calc.rateUnit(code);
+      parts.push(Calc.rateLabel(code) + " " + Calc.formatInt(Calc.DEFAULT_RATES[code] * unit, 2) + "원");
+    });
     if (!parts.length) return "";
     return "빈 칸·0은 기본 환율(" + parts.join(" · ") + ")로 계산해요.";
   }
@@ -571,69 +1346,137 @@
   function renderRateFallback(fallback) {
     var hint = $("rateHint");
     if (!hint) return;
-    var message = rateFallbackNotice(fallback);
+    var message = rateFallbackNotice(fallback && typeof fallback === "object" ? fallback : {});
     hint.textContent = message;
     hint.hidden = !message;
   }
 
   function setupRates() {
+    renderRateFields();
+
+    function readFields() {
+      var fields = {};
+      Calc.CURRENCY_ORDER.forEach(function (code) {
+        if (code === "KRW") return;
+        var input = $("rate" + code);
+        fields[code] = input ? input.value : "";
+      });
+      return fields;
+    }
+
     function apply() {
-      var result = Calc.ratesFromInputs($("rateJpy").value, $("rateUsd").value);
+      var result = Calc.ratesFromFields(readFields());
       state.rates = result.rates;
       saveLedger();
-      $("ratePill").textContent = "¥100 " + Calc.formatInt(state.rates.JPY * 100) + "원";
-      $("ratePillSub").textContent = rateText(state.rates);
+      renderRatePills();
       renderRateFallback(result.fallback);
       renderSettlement();
       renderDuty();
       return result;
     }
 
-    // 칸을 비우거나 0을 적으면 계산은 기본 환율로 하는데 칸은 비어 있어 결과가 어긋났다.
-    // 입력 중에는 안내를 띄우고, 칸에서 손을 떼면 실제 계산에 쓰는 값을 칸에 되돌려 둔다.
-    function commit(input) {
-      var result = apply();
-      if (input === $("rateJpy") && result.fallback.jpy) {
-        $("rateJpy").value = String(Math.round(result.shown.jpy * 10) / 10);
-        renderRateFallback({ jpy: false, usd: result.fallback.usd });
-        toast("빈 칸·0은 기본 환율로 채워서 계산해요.");
-      } else if (input === $("rateUsd") && result.fallback.usd) {
-        $("rateUsd").value = String(Math.round(result.shown.usd));
-        renderRateFallback({ jpy: result.fallback.jpy, usd: false });
-        toast("빈 칸·0은 기본 환율로 채워서 계산해요.");
-      }
-    }
-
-    ["rateJpy", "rateUsd"].forEach(function (id) {
-      var input = $(id);
+    Calc.CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW") return;
+      var input = $("rate" + code);
+      if (!input) return;
       input.addEventListener("input", function () {
+        state.rateSource = "manual";
         apply();
       });
       input.addEventListener("change", function () {
-        commit(input);
+        var result = apply();
+        if (result.fallback[code]) {
+          input.value = rateDisplayValue(code);
+          renderRateFallback({});
+          toast("빈 칸·0은 기본 환율로 채워서 계산해요.");
+        }
       });
     });
 
     $("rateReset").addEventListener("click", function () {
       state.rates = Calc.sanitizeRates(Calc.DEFAULT_RATES);
+      state.rateSource = "default";
+      state.rateUpdatedAt = "";
       saveLedger();
       renderRates();
-      renderRateFallback({ jpy: false, usd: false });
       renderSettlement();
       renderDuty();
       toast("기본 환율로 되돌렸어요.");
     });
+
+    $("rateFetch").addEventListener("click", fetchLiveRates);
+  }
+
+  var rateFetching = false;
+
+  function fetchLiveRates() {
+    if (rateFetching) return;
+    var btn = $("rateFetch");
+    rateFetching = true;
+    btn.disabled = true;
+    var label = btn.textContent;
+    btn.textContent = "환율 불러오는 중…";
+
+    function finish(message) {
+      rateFetching = false;
+      btn.disabled = false;
+      btn.textContent = label;
+      if (message) toast(message);
+    }
+
+    var controller = null;
+    var timer = null;
+    if (typeof window.AbortController === "function") {
+      controller = new window.AbortController();
+      timer = window.setTimeout(function () {
+        controller.abort();
+      }, 8000);
+    }
+
+    var init = { cache: "no-store" };
+    if (controller) init.signal = controller.signal;
+
+    window
+      .fetch(RATE_API, init)
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "?"));
+        return res.json();
+      })
+      .then(function (data) {
+        var parsed = Calc.ratesFromApi(data);
+        if (!parsed.ok) throw new Error("환율 응답을 읽지 못했어요");
+        state.rates = parsed.rates;
+        state.rateSource = "live";
+        state.rateUpdatedAt = parsed.updatedAt || new Date().toISOString();
+        saveLedger();
+        renderRates();
+        renderSettlement();
+        renderDuty();
+        finish("실시간 환율로 바꿨어요. 필요하면 직접 고칠 수 있어요.");
+      })
+      .catch(function () {
+        renderRatePills();
+        finish("환율을 못 불러왔어요. 저장된 환율로 계산해요.");
+      })
+      .then(function () {
+        if (timer) window.clearTimeout(timer);
+      });
   }
 
   /* ---------------- 코스 ---------------- */
-  var courseUI = readJSON(KEYS.course, null);
-  if (!courseUI || typeof courseUI !== "object" || !COURSES[courseUI.city]) {
-    courseUI = { city: "matsuyama", style: "food" };
-  }
-  if (!STYLES.some(function (s) {
-    return s.id === courseUI.style;
-  })) {
-    courseUI.style = "food";
+  function normalizeTripUI() {
+    if (!state.members.length) state.members = DEFAULT_MEMBERS.slice();
+    if (!state.course || typeof state.course !== "object") state.course = { city: "", style: "" };
+    var city = state.course.city;
+    if (!COURSES[city]) state.course.city = "matsuyama";
+    if (!STYLES.some(function (s) {
+      return s.id === state.course.style;
+    })) {
+      state.course.style = "food";
+    }
+    if (!Calc.isPreset(state.preset)) state.preset = "";
+    if (!(state.dutyLimit > 0)) state.dutyLimit = Calc.DUTY_LIMIT_USD;
+    state.rates = Calc.sanitizeRates(state.rates);
   }
 
   function stopKey(city, style, index) {
@@ -646,11 +1489,11 @@
     CITIES.forEach(function (city) {
       var btn = el("button", "chip", city.flag + " " + city.name);
       btn.type = "button";
-      btn.setAttribute("aria-pressed", city.id === courseUI.city ? "true" : "false");
-      btn.classList.toggle("active", city.id === courseUI.city);
+      btn.setAttribute("aria-pressed", city.id === state.course.city ? "true" : "false");
+      btn.classList.toggle("active", city.id === state.course.city);
       btn.addEventListener("click", function () {
-        courseUI.city = city.id;
-        writeJSON(KEYS.course, courseUI);
+        state.course.city = city.id;
+        saveLedger();
         renderCourseChips();
         renderCourse();
       });
@@ -662,11 +1505,11 @@
     STYLES.forEach(function (style) {
       var btn = el("button", "chip", style.name);
       btn.type = "button";
-      btn.setAttribute("aria-pressed", style.id === courseUI.style ? "true" : "false");
-      btn.classList.toggle("active", style.id === courseUI.style);
+      btn.setAttribute("aria-pressed", style.id === state.course.style ? "true" : "false");
+      btn.classList.toggle("active", style.id === state.course.style);
       btn.addEventListener("click", function () {
-        courseUI.style = style.id;
-        writeJSON(KEYS.course, courseUI);
+        state.course.style = style.id;
+        saveLedger();
         renderCourseChips();
         renderCourse();
       });
@@ -676,10 +1519,10 @@
 
   function renderCourse() {
     var city = CITIES.filter(function (c) {
-      return c.id === courseUI.city;
+      return c.id === state.course.city;
     })[0] || CITIES[0];
-    var stops = (COURSES[city.id] && COURSES[city.id][courseUI.style]) || [];
-    var doneMap = readJSON(KEYS.stops, {});
+    var stops = (COURSES[city.id] && COURSES[city.id][state.course.style]) || [];
+    var doneMap = state.stops || {};
     if (!doneMap || typeof doneMap !== "object") doneMap = {};
 
     $("courseSpan").textContent = city.span;
@@ -690,7 +1533,7 @@
     var done = 0;
 
     stops.forEach(function (stop, index) {
-      var key = stopKey(city.id, courseUI.style, index);
+      var key = stopKey(city.id, state.course.style, index);
       var isDone = doneMap[key] === true;
       if (isDone) done += 1;
 
@@ -708,11 +1551,9 @@
       toggle.appendChild(body);
       toggle.addEventListener("click", function () {
         if (!tapAllowed("stop:" + key)) return;
-        var next = readJSON(KEYS.stops, {});
-        if (!next || typeof next !== "object") next = {};
-        if (next[key] === true) delete next[key];
-        else next[key] = true;
-        writeJSON(KEYS.stops, next);
+        if (state.stops[key] === true) delete state.stops[key];
+        else state.stops[key] = true;
+        saveLedger();
         renderCourse();
       });
       li.appendChild(toggle);
@@ -732,7 +1573,7 @@
   }
 
   /* ---------------- 수하물 ---------------- */
-  var airUI = readJSON("tripkit.air.v1", "jeju");
+  var airUI = readJSON(KEYS.air, "jeju");
   if (!AIRLINES.some(function (a) {
     return a.id === airUI;
   })) {
@@ -749,7 +1590,7 @@
       btn.setAttribute("aria-pressed", air.id === airUI ? "true" : "false");
       btn.addEventListener("click", function () {
         airUI = air.id;
-        writeJSON("tripkit.air.v1", airUI);
+        writeJSON(KEYS.air, airUI);
         renderAirChips();
         renderAir();
       });
@@ -780,7 +1621,8 @@
   function renderDuty() {
     var input = $("dutySpent");
     var spent = Calc.toNumber(input.value);
-    var status = Calc.dutyStatus(spent, Calc.DUTY_LIMIT_USD);
+    var limit = state.dutyLimit > 0 ? state.dutyLimit : Calc.DUTY_LIMIT_USD;
+    var status = Calc.dutyStatus(spent, limit);
     var box = $("dutyStatus");
     box.className = "duty-status " + status.level;
     box.textContent = "";
@@ -803,20 +1645,27 @@
     } else if (status.level === "warn") {
       box.appendChild(el("span", "duty-sub", "한도에 거의 닿았어요."));
     }
+
+    $("dutyLimitPill").textContent = "한도 $" + Calc.formatMoney(limit, "USD").replace("$", "");
+    var preset = Calc.presetById(state.preset);
+    $("dutyTip").textContent = preset
+      ? preset.tip
+      : "술 2병(2L·$400 이하)·담배 200개비·향수 100ml는 $800과 별도로 면세예요.";
   }
 
   function setupDuty() {
-    var saved = readJSON(KEYS.duty, 420);
     var input = $("dutySpent");
-    input.value = String(Calc.toNumber(saved));
+    input.value = String(Calc.toNumber(state.duty));
     input.addEventListener("input", function () {
-      writeJSON(KEYS.duty, Calc.toNumber(input.value));
+      state.duty = Calc.toNumber(input.value);
+      saveLedger();
       renderDuty();
     });
     // "1e5"처럼 숫자가 아닌 값은 0으로 계산되므로 칸도 비워 화면과 계산을 맞춘다.
     input.addEventListener("change", function () {
       var raw = input.value.trim();
-      writeJSON(KEYS.duty, Calc.toNumber(raw));
+      state.duty = Calc.toNumber(raw);
+      saveLedger();
       if (raw && !Calc.isPlainNumber(raw)) {
         input.value = "";
         toast("면세 구매액은 숫자로만 적어주세요.");
@@ -827,7 +1676,7 @@
 
   /* ---------------- 체크리스트 ---------------- */
   function renderChecks() {
-    var doneMap = readJSON(KEYS.checks, {});
+    var doneMap = state.checks || {};
     if (!doneMap || typeof doneMap !== "object") doneMap = {};
     var list = $("checkList");
     list.textContent = "";
@@ -844,11 +1693,9 @@
       btn.appendChild(el("span", "check-label", item.label));
       btn.addEventListener("click", function () {
         if (!tapAllowed("check:" + item.key)) return;
-        var next = readJSON(KEYS.checks, {});
-        if (!next || typeof next !== "object") next = {};
-        if (next[item.key] === true) delete next[item.key];
-        else next[item.key] = true;
-        writeJSON(KEYS.checks, next);
+        if (state.checks[item.key] === true) delete state.checks[item.key];
+        else state.checks[item.key] = true;
+        saveLedger();
         renderChecks();
       });
       li.appendChild(btn);
@@ -860,7 +1707,8 @@
 
   function setupChecks() {
     $("checkReset").addEventListener("click", function () {
-      writeJSON(KEYS.checks, {});
+      state.checks = {};
+      saveLedger();
       renderChecks();
       toast("체크를 초기화했어요.");
     });
@@ -930,7 +1778,12 @@
 
   /* ---------------- 전체 렌더 ---------------- */
   function renderAll() {
+    renderTrips();
+    renderPresets();
     renderMembers();
+    renderParticipants();
+    renderCurrencyOptions();
+    renderCategoryOptions();
     renderRates();
     renderSettlement();
     renderCourseChips();
@@ -942,7 +1795,13 @@
   }
 
   function init() {
+    pullTrip();
+    normalizeTripUI();
+
     setupTabs();
+    setupToast();
+    setupTrips();
+    setupPresets();
     setupMembers();
     setupExpenses();
     setupRates();
@@ -952,15 +1811,7 @@
     setupServiceWorker();
 
     renderAll();
-
-    // 지난번에 쓴 통화와 결제자를 그대로 켜 둔다 (여행 중 반복 입력 편의)
-    var last = readJSON(KEYS.lastEntry, null);
-    if (last && typeof last === "object") {
-      if (Calc.isCurrency(last.currency)) $("expenseCurrency").value = last.currency;
-      if (typeof last.payer === "string" && state.members.indexOf(last.payer) !== -1) {
-        $("expensePayer").value = last.payer;
-      }
-    }
+    resetExpenseForm();
 
     var fromHash = (window.location.hash || "").replace("#", "");
     var savedPanel = readJSON(KEYS.panel, "split");

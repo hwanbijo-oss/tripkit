@@ -13,18 +13,105 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  var DEFAULT_RATES = { KRW: 1, JPY: 9.2, USD: 1380 };
-  var CURRENCY_ORDER = ["KRW", "JPY", "USD"];
-  var CURRENCY_SYMBOL = { KRW: "원", JPY: "엔", USD: "$" };
+  /* ---------------- 기본값 ---------------- */
+  /* rates는 "1단위당 원화" 값이다. (100엔=920원이면 JPY: 9.2) */
+  var DEFAULT_RATES = { KRW: 1, JPY: 9.2, USD: 1380, TWD: 43, EUR: 1490, THB: 39, VND: 0.055 };
+  var CURRENCY_ORDER = ["KRW", "JPY", "USD", "TWD", "EUR", "THB", "VND"];
+  var CURRENCY_INFO = {
+    KRW: { symbol: "₩", name: "대한민국 원", unit: 1 },
+    JPY: { symbol: "¥", name: "일본 엔", unit: 100 },
+    USD: { symbol: "$", name: "미국 달러", unit: 1 },
+    TWD: { symbol: "NT$", name: "대만 달러", unit: 1 },
+    EUR: { symbol: "€", name: "유로", unit: 1 },
+    THB: { symbol: "฿", name: "태국 바트", unit: 1 },
+    VND: { symbol: "₫", name: "베트남 동", unit: 100 }
+  };
   var DUTY_LIMIT_USD = 800;
   var MAX_RATE = 1000000;
+  var MAX_TRIPS = 20;
+  var DEFAULT_MEMBERS = ["나", "친구 1", "친구 2"];
+
+  var CATEGORIES = [
+    { id: "food", name: "식비", emoji: "🍜" },
+    { id: "transport", name: "교통", emoji: "🚕" },
+    { id: "stay", name: "숙소", emoji: "🏨" },
+    { id: "shop", name: "쇼핑", emoji: "🛍️" },
+    { id: "ticket", name: "관광·입장", emoji: "🎫" },
+    { id: "etc", name: "기타", emoji: "🧾" }
+  ];
+
+  /* 여행지 원터치 프리셋 — 누르면 통화·환율·면세 한도·현지 안내가 한 번에 맞춰진다.
+     rates는 "1단위당 원화" 기본값이며, 이미 실시간 환율을 받아 두었으면 앱이 그대로 둔다. */
+  var PRESETS = [
+    {
+      id: "japan",
+      name: "일본",
+      currency: "JPY",
+      dutyLimit: 800,
+      rates: { JPY: 9.2 },
+      tip: "소비세 10% · 5,000엔 이상 매장에서 텍스프리 · 면세점 구매 $800까지"
+    },
+    {
+      id: "usa",
+      name: "미국",
+      currency: "USD",
+      dutyLimit: 800,
+      rates: { USD: 1380 },
+      tip: "표시가에 주(州) 판매세 별도 · 식당 팁 18~20% · 면세점 구매 $800까지"
+    },
+    {
+      id: "europe",
+      name: "유럽",
+      currency: "EUR",
+      dutyLimit: 800,
+      rates: { EUR: 1490 },
+      tip: "부가세 환급 12~15%(Tax Free) · 팁 5~10% · 면세점 구매 $800까지"
+    },
+    {
+      id: "taiwan",
+      name: "대만",
+      currency: "TWD",
+      dutyLimit: 800,
+      rates: { TWD: 43 },
+      tip: "부가세 5% · 2,000 TWD 이상 환급 · 야시장은 현금 준비"
+    },
+    {
+      id: "thailand",
+      name: "태국",
+      currency: "THB",
+      dutyLimit: 800,
+      rates: { THB: 39 },
+      tip: "부가세 7% · 2,000 THB 이상 환급 · 팁 20~50바트"
+    },
+    {
+      id: "vietnam",
+      name: "베트남",
+      currency: "VND",
+      dutyLimit: 800,
+      rates: { VND: 0.055 },
+      tip: "부가세 8~10% · 2,000,000동 이상 환급 · 0이 많은 지폐 주의"
+    },
+    {
+      id: "korea",
+      name: "국내",
+      currency: "KRW",
+      dutyLimit: 800,
+      rates: {},
+      tip: "팁 없음 · 카드 소액결제가 편해요"
+    }
+  ];
+
   /* 숫자 하나만 남는 모양. 지수(1e5)·글자 섞인 값은 여기서 걸러 낸다. */
   var NUMBER_SHAPE = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  var DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
   /** 금액·환율 문자열에서 사람이 붙인 쉼표·공백·통화 기호만 지운다. */
   function cleanNumberText(value) {
     if (typeof value !== "string") return "";
-    return value.replace(/,/g, "").replace(/[\s₩$¥원엔]/g, "");
+    return value
+      .replace(/NT\$/gi, "")
+      .replace(/,/g, "")
+      .replace(/[\s₩$¥원엔€฿₫동]/g, "");
   }
 
   /**
@@ -53,6 +140,69 @@
     return CURRENCY_ORDER.indexOf(code) !== -1;
   }
 
+  function currencyInfo(code) {
+    return isCurrency(code) ? CURRENCY_INFO[code] : CURRENCY_INFO.KRW;
+  }
+
+  /** 환율 칸에 쓰는 단위 (엔은 100엔, 동은 100동 기준). */
+  function rateUnit(code) {
+    return currencyInfo(code).unit;
+  }
+
+  /** 환율 칸 라벨: ¥100 · $1 · NT$1 · €1 · ฿1 · 100동 */
+  function rateLabel(code) {
+    var info = currencyInfo(code);
+    if (code === "JPY") return "¥" + info.unit;
+    if (code === "VND") return info.unit + "동";
+    return info.symbol + info.unit;
+  }
+
+  function isCategory(id) {
+    for (var i = 0; i < CATEGORIES.length; i += 1) {
+      if (CATEGORIES[i].id === id) return true;
+    }
+    return false;
+  }
+
+  function categoryOf(id) {
+    for (var i = 0; i < CATEGORIES.length; i += 1) {
+      if (CATEGORIES[i].id === id) return CATEGORIES[i];
+    }
+    return CATEGORIES[CATEGORIES.length - 1];
+  }
+
+  function presetById(id) {
+    for (var i = 0; i < PRESETS.length; i += 1) {
+      if (PRESETS[i].id === id) return PRESETS[i];
+    }
+    return null;
+  }
+
+  function isPreset(id) {
+    return !!presetById(id);
+  }
+
+  /** "2026-12-13" 모양만 받는다. 달력에 없는 날짜(2026-02-31)는 버린다. */
+  function normalizeDate(value) {
+    if (typeof value !== "string") return "";
+    var text = value.trim();
+    var m = DATE_SHAPE.exec(text);
+    if (!m) return "";
+    var y = parseInt(m[1], 10);
+    var mo = parseInt(m[2], 10);
+    var d = parseInt(m[3], 10);
+    var probe = new Date(Date.UTC(y, mo - 1, d));
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return "";
+    return text;
+  }
+
+  /** "2026-12-13" → "12.13" */
+  function shortDate(value) {
+    var date = normalizeDate(value);
+    if (!date) return "";
+    return date.slice(5, 7).replace(/^0/, "") + "." + date.slice(8, 10).replace(/^0/, "");
+  }
+
   /**
    * 환율 하나를 읽는다. 비었거나 0 이하거나 너무 크면 기본값으로 대체하고,
    * 대체했는지를 fallback으로 함께 알려 화면에서도 같은 값을 보여 줄 수 있게 한다.
@@ -67,14 +217,15 @@
     return rateOrFallback(value, fallback).value;
   }
 
-  /** 환율 객체를 안전한 값으로 정리한다. KRW는 항상 1. */
+  /** 환율 객체를 안전한 값으로 정리한다. KRW는 항상 1, 빠진 통화는 기본값. */
   function sanitizeRates(input) {
     var src = input && typeof input === "object" ? input : {};
-    return {
-      KRW: 1,
-      JPY: clampRate(src.JPY, DEFAULT_RATES.JPY),
-      USD: clampRate(src.USD, DEFAULT_RATES.USD)
-    };
+    var out = { KRW: 1 };
+    CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW") return;
+      out[code] = clampRate(src[code], DEFAULT_RATES[code]);
+    });
+    return out;
   }
 
   /** 네트워크 상태 배너를 띄울지. 온라인일 때는 반드시 숨긴다(hidden). */
@@ -83,19 +234,95 @@
   }
 
   /**
-   * 환율 입력칸 두 개(¥100 기준 · $1 기준)의 값 → 실제 계산에 쓰는 환율.
+   * 환율 입력칸(통화별) → 실제 계산에 쓰는 환율.
+   * fields는 화면 단위 그대로다: {JPY: 920(=¥100), USD: 1380, VND: 5.5(=100동)}.
    * 빈 칸·0·잘못된 값은 기본 환율로 채우고, 화면이 같은 값을 보여 주도록 shown을 돌려준다.
+   */
+  function ratesFromFields(fields) {
+    var src = fields && typeof fields === "object" ? fields : {};
+    var rates = { KRW: 1 };
+    var fallback = {};
+    var shown = {};
+    CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW") return;
+      var unit = rateUnit(code);
+      var defaultValue = DEFAULT_RATES[code] * unit;
+      var read = rateOrFallback(src[code], defaultValue);
+      rates[code] = Math.round((read.value / unit) * 1000000) / 1000000;
+      fallback[code] = read.fallback;
+      shown[code] = Math.round(read.value * 100) / 100;
+    });
+    return { rates: sanitizeRates(rates), fallback: fallback, shown: shown };
+  }
+
+  /**
+   * 예전 화면(¥100·$1 두 칸) 호환. 새 화면은 ratesFromFields를 쓴다.
    * (예전에는 칸은 비어 있는데 계산만 920원 기준이어서 결과가 어긋났다.)
    */
   function ratesFromInputs(jpy100, usd) {
-    var jpy = rateOrFallback(jpy100, DEFAULT_RATES.JPY * 100);
-    var usdRate = rateOrFallback(usd, DEFAULT_RATES.USD);
+    var all = ratesFromFields({ JPY: jpy100, USD: usd });
     return {
-      rates: sanitizeRates({ KRW: 1, JPY: jpy.value / 100, USD: usdRate.value }),
-      fallback: { jpy: jpy.fallback, usd: usdRate.fallback },
+      rates: all.rates,
+      fallback: { jpy: all.fallback.JPY, usd: all.fallback.USD },
       // 화면에 그대로 다시 적을 값이라 끝자리 부동소수점 오차를 없앤다 (9.2*100 = 919.9999…)
-      shown: { jpy: Math.round(jpy.value * 100) / 100, usd: Math.round(usdRate.value * 100) / 100 }
+      shown: { jpy: all.shown.JPY, usd: all.shown.USD }
     };
+  }
+
+  /**
+   * 공개 환율 API(open.er-api.com, base=KRW) 응답 → 1단위당 원화.
+   * 응답 모양이 다르거나 통화가 2개 미만이면 ok:false 로 실패를 알린다(호출부가 기본 환율을 쓴다).
+   */
+  function ratesFromApi(payload) {
+    var failed = { ok: false, rates: null, updatedAt: "", source: "" };
+    if (!payload || typeof payload !== "object") return failed;
+    if (payload.result && payload.result !== "success") return failed;
+    var base = typeof payload.base_code === "string" ? payload.base_code.toUpperCase() : "";
+    if (base && base !== "KRW") return failed;
+    var table = payload.rates;
+    if (!table || typeof table !== "object") return failed;
+
+    var rates = { KRW: 1 };
+    var got = 0;
+    CURRENCY_ORDER.forEach(function (code) {
+      if (code === "KRW") return;
+      var perKrw = toNumber(table[code]); // 1원 = perKrw 단위
+      if (!(perKrw > 0)) return;
+      var krwPerUnit = 1 / perKrw;
+      if (!isFinite(krwPerUnit) || krwPerUnit <= 0 || krwPerUnit > MAX_RATE) return;
+      rates[code] = Math.round(krwPerUnit * 1000000) / 1000000;
+      got += 1;
+    });
+    if (got < 2) return failed;
+
+    var updatedAt = "";
+    if (typeof payload.time_last_update_utc === "string") updatedAt = payload.time_last_update_utc;
+    else if (typeof payload.time_last_update_unix === "number") {
+      updatedAt = new Date(payload.time_last_update_unix * 1000).toISOString();
+    }
+    return { ok: true, rates: sanitizeRates(rates), updatedAt: updatedAt, source: "open.er-api.com" };
+  }
+
+  /** 여행지 프리셋의 기본 환율을 지금 환율 위에 얹는다. */
+  function applyPreset(preset, currentRates) {
+    var p = typeof preset === "string" ? presetById(preset) : preset;
+    var base = sanitizeRates(currentRates);
+    if (!p) return base;
+    Object.keys(p.rates || {}).forEach(function (code) {
+      if (isCurrency(code) && p.rates[code] > 0) base[code] = p.rates[code];
+    });
+    return sanitizeRates(base);
+  }
+
+  function presetLabel(preset) {
+    var p = typeof preset === "string" ? presetById(preset) : preset;
+    return p ? p.name : "";
+  }
+
+  /** 프리셋 칩에 붙는 통화 표시 (예: 일본 ¥, 대만 NT$). */
+  function presetMark(preset) {
+    var p = typeof preset === "string" ? presetById(preset) : preset;
+    return p ? currencyInfo(p.currency).symbol : "";
   }
 
   function rateOf(currency, rates) {
@@ -115,8 +342,10 @@
   function formatMoney(amount, currency) {
     var value = toNumber(amount);
     var code = isCurrency(currency) ? currency : "KRW";
-    if (code === "USD") return "$" + formatInt(value, 2).replace(/\.00$/, "");
-    return formatInt(value) + CURRENCY_SYMBOL[code];
+    if (code === "KRW") return formatInt(value) + "원";
+    if (code === "JPY") return formatInt(value) + "엔";
+    if (code === "VND") return formatInt(value) + "동";
+    return currencyInfo(code).symbol + formatInt(value, 2).replace(/\.00$/, "");
   }
 
   function formatInt(value, maxDigits) {
@@ -150,6 +379,11 @@
     return out;
   }
 
+  /** 지출 참여자 목록(부분 정산). 비어 있으면 "전원"이라는 뜻으로 다룬다. */
+  function normalizeParticipants(list) {
+    return normalizeMembers(list);
+  }
+
   function normalizeExpenses(expenses) {
     return (Array.isArray(expenses) ? expenses : [])
       .map(function (e) {
@@ -161,7 +395,10 @@
           title: title,
           amount: amount > 0 ? Math.round(amount * 100) / 100 : 0,
           currency: isCurrency(item.currency) ? item.currency : "KRW",
-          payer: typeof item.payer === "string" ? item.payer.trim() : ""
+          payer: typeof item.payer === "string" ? item.payer.trim() : "",
+          date: normalizeDate(item.date),
+          category: isCategory(item.category) ? item.category : "etc",
+          participants: normalizeParticipants(item.participants)
         };
       })
       .filter(function (e) {
@@ -172,6 +409,8 @@
   /**
    * 1/N 정산을 계산한다.
    * - 멤버 목록에 없는 사람이 결제한 지출은 정산에서 빼고 orphan으로 알린다.
+   * - 지출마다 참여자(participants)를 고를 수 있고, 그 지출은 참여자끼리만 나눈다.
+   *   참여자가 비어 있으면 전원이 나눈다.
    * - 송금 내역은 원 단위 정수이며, 각자의 차액과 정확히 일치한다.
    */
   function buildSettlement(members, expenses, rates) {
@@ -179,14 +418,17 @@
     var list = normalizeExpenses(expenses);
     var safeRates = sanitizeRates(rates);
     var paidMap = Object.create(null);
+    var shareMap = Object.create(null);
     names.forEach(function (n) {
       paidMap[n] = 0;
+      shareMap[n] = 0;
     });
 
     var counted = [];
     var total = 0;
     var orphanCount = 0;
     var orphanTotal = 0;
+    var partial = false;
 
     list.forEach(function (e) {
       var krw = toKrw(e.amount, e.currency, safeRates);
@@ -195,15 +437,30 @@
         orphanTotal += krw;
         return;
       }
+      var parts = e.participants.filter(function (n) {
+        return n in paidMap;
+      });
+      if (!parts.length) parts = names.slice();
+      if (parts.length < names.length) partial = true;
+
       paidMap[e.payer] += krw;
       total += krw;
+      var share = parts.length ? krw / parts.length : 0;
+      parts.forEach(function (n) {
+        shareMap[n] += share;
+      });
+
       counted.push({
         id: e.id,
         title: e.title,
         amount: e.amount,
         currency: e.currency,
         payer: e.payer,
-        krw: krw
+        date: e.date,
+        category: e.category,
+        participants: parts,
+        krw: krw,
+        share: share
       });
     });
 
@@ -213,8 +470,8 @@
       return {
         name: name,
         paid: paidMap[name],
-        share: perPerson,
-        balance: paidMap[name] - perPerson
+        share: shareMap[name],
+        balance: paidMap[name] - shareMap[name]
       };
     });
 
@@ -262,7 +519,12 @@
       var pay = Math.min(debtor.amount, creditor.amount);
       var amount = Math.round(pay);
       if (amount > 0) {
-        transfers.push({ from: debtor.name, to: creditor.name, amount: amount });
+        transfers.push({
+          from: debtor.name,
+          to: creditor.name,
+          amount: amount,
+          key: debtor.name + "→" + creditor.name
+        });
       }
       debtor.amount -= pay;
       creditor.amount -= pay;
@@ -277,15 +539,37 @@
       total: Math.round(total),
       count: count,
       perPerson: Math.round(perPerson),
+      partial: partial,
       balances: balances,
       transfers: transfers,
       orphan: { count: orphanCount, total: orphanTotal }
     };
   }
 
-  function rateLine(rates) {
+  /** 지출에 실제로 쓰인 통화 목록 (환율 안내 줄에 쓴다). */
+  function usedCurrencies(settlement) {
+    var seen = Object.create(null);
+    var out = [];
+    ((settlement && settlement.expenses) || []).forEach(function (e) {
+      if (isCurrency(e.currency) && !seen[e.currency]) {
+        seen[e.currency] = true;
+        out.push(e.currency);
+      }
+    });
+    return out;
+  }
+
+  function rateLine(rates, codes) {
     var safe = sanitizeRates(rates);
-    return "환율 ¥100=" + formatInt(safe.JPY * 100) + "원 · $1=" + formatInt(safe.USD) + "원";
+    var list = Array.isArray(codes) && codes.length ? codes.filter(isCurrency) : ["JPY", "USD"];
+    var parts = [];
+    list.forEach(function (code) {
+      if (code === "KRW") return;
+      var unit = rateUnit(code);
+      var value = safe[code] * unit;
+      parts.push(rateLabel(code) + "=" + formatInt(value, 2) + "원");
+    });
+    return "환율 " + parts.join(" · ");
   }
 
   /** 단톡방에 붙여넣을 정산 공유 문구. */
@@ -293,23 +577,29 @@
     var s = settlement || buildSettlement([], [], DEFAULT_RATES);
     var opts = options && typeof options === "object" ? options : {};
     var dateLabel = typeof opts.dateLabel === "string" ? opts.dateLabel : "";
-    var lines = [];
+    var tripName = typeof opts.tripName === "string" ? opts.tripName.trim() : "";
+    var settled = opts.settled && typeof opts.settled === "object" ? opts.settled : {};
+    var head = "🧳 트립킷 정산";
+    if (tripName) head += " · " + tripName;
+    if (dateLabel) head += " · " + dateLabel;
+    var lines = [head];
 
-    lines.push("🧳 트립킷 정산" + (dateLabel ? " · " + dateLabel : ""));
     if (s.count) {
       lines.push(
-        "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " + formatWon(s.perPerson)
+        "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " + formatWon(s.perPerson) +
+          (s.partial ? " (일부만 나눈 지출 포함)" : "")
       );
     } else {
       lines.push("아직 적은 지출이 없어요.");
     }
-    lines.push(rateLine(s.rates));
+    lines.push(rateLine(s.rates, usedCurrencies(s)));
     lines.push("");
 
     if (s.transfers && s.transfers.length) {
       lines.push("💸 보낼 돈");
       s.transfers.forEach(function (t) {
-        lines.push("· " + t.from + " → " + t.to + " " + formatWon(t.amount));
+        var sent = toNumber(settled[t.key]) === t.amount;
+        lines.push("· " + t.from + " → " + t.to + " " + formatWon(t.amount) + (sent ? " ✓ 완료" : ""));
       });
     } else {
       lines.push("💸 보낼 돈 없음");
@@ -319,7 +609,15 @@
       lines.push("");
       lines.push("🧾 지출 내역");
       s.expenses.forEach(function (e) {
-        lines.push("· " + e.title + " " + formatMoney(e.amount, e.currency) + " (" + e.payer + " 결제)");
+        var cat = categoryOf(e.category);
+        var when = shortDate(e.date);
+        var extra = e.participants && e.participants.length && e.participants.length < s.members.length
+          ? " · " + e.participants.length + "명"
+          : "";
+        lines.push(
+          "· " + (when ? when + " " : "") + cat.emoji + " " + e.title + " " + formatMoney(e.amount, e.currency) +
+            " (" + e.payer + " 결제" + extra + ")"
+        );
       });
     }
 
@@ -329,6 +627,50 @@
     }
 
     return lines.join("\n");
+  }
+
+  /**
+   * 카톡 공유용 정산표 이미지에 그릴 내용(순수 데이터).
+   * 실제 그리기는 화면(app.js)이 Canvas로 한다.
+   */
+  function buildSettlementImage(settlement, options) {
+    var s = settlement || buildSettlement([], [], DEFAULT_RATES);
+    var opts = options && typeof options === "object" ? options : {};
+    var settled = opts.settled && typeof opts.settled === "object" ? opts.settled : {};
+    var tripName = typeof opts.tripName === "string" ? opts.tripName.trim() : "";
+    var dateLabel = typeof opts.dateLabel === "string" ? opts.dateLabel : "";
+
+    var maxRows = 14;
+    var expenses = s.expenses.slice(0, maxRows).map(function (e) {
+      var cat = categoryOf(e.category);
+      return {
+        date: shortDate(e.date),
+        title: e.title,
+        category: cat.name,
+        emoji: cat.emoji,
+        amount: formatMoney(e.amount, e.currency),
+        payer: e.payer,
+        krw: formatWon(e.krw),
+        participants: e.participants && e.participants.length < s.members.length ? e.participants.length + "명" : ""
+      };
+    });
+
+    return {
+      tripName: tripName,
+      dateLabel: dateLabel,
+      title: "트립킷 정산",
+      headline: s.count ? "총 " + formatWon(s.total) : "지출 없음",
+      subline: s.count
+        ? s.members.length + "명 · 1인 " + formatWon(s.perPerson) + (s.partial ? " (일부만 나눈 지출 포함)" : "")
+        : "지출을 적으면 여기에 정산표가 만들어져요",
+      rateText: s.count ? rateLine(s.rates, usedCurrencies(s)) : "",
+      transfers: s.transfers.map(function (t) {
+        return { text: t.from + " → " + t.to, amount: formatWon(t.amount), done: toNumber(settled[t.key]) === t.amount };
+      }),
+      expenses: expenses,
+      moreCount: s.expenses.length > maxRows ? s.expenses.length - maxRows : 0,
+      footer: "모든 기록은 이 기기에만 저장돼요"
+    };
   }
 
   /** $800 기본 면세 한도 계산. */
@@ -347,16 +689,149 @@
     };
   }
 
+  /* ---------------- 여행 장부(트립) ---------------- */
+
+  /** 체크 표시용 참/거짓 지도만 남긴다. */
+  function normalizeFlagMap(map) {
+    var out = {};
+    if (!map || typeof map !== "object") return out;
+    Object.keys(map).forEach(function (key) {
+      if (map[key] === true) out[key] = true;
+    });
+    return out;
+  }
+
+  /**
+   * 정산 완료 표시. 송금 하나를 "보냄"으로 체크하면 그때의 금액을 함께 적어 둔다.
+   * 금액이 바뀌면 예전 체크는 더 이상 맞지 않으므로 화면에서 저절로 풀린다.
+   */
+  function normalizeSettled(map) {
+    var out = {};
+    if (!map || typeof map !== "object") return out;
+    Object.keys(map).forEach(function (key) {
+      var amount = toNumber(map[key]);
+      if (amount > 0) out[key] = Math.round(amount);
+    });
+    return out;
+  }
+
+  function normalizeName(value, fallback) {
+    var name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+    if (!name) return fallback;
+    return name.slice(0, 24);
+  }
+
+  /** 여행 하나를 만든다. legacy는 예전 버전에 있던 값(마이그레이션용). */
+  function makeTrip(options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var legacy = opts.legacy && typeof opts.legacy === "object" ? opts.legacy : {};
+    var now = typeof opts.now === "number" ? opts.now : Date.now();
+    var id = typeof opts.id === "string" && opts.id ? opts.id : "t" + now.toString(36) + Math.random().toString(36).slice(2, 5);
+    var members = normalizeMembers(legacy.members);
+    if (!members.length) members = DEFAULT_MEMBERS.slice();
+    var course = legacy.course && typeof legacy.course === "object" ? legacy.course : {};
+
+    return {
+      id: id,
+      name: normalizeName(opts.name || legacy.name, "내 여행"),
+      preset: isPreset(opts.preset) ? opts.preset : "",
+      createdAt: typeof legacy.createdAt === "number" ? legacy.createdAt : now,
+      members: members,
+      expenses: normalizeExpenses(legacy.expenses),
+      rates: sanitizeRates(legacy.rates),
+      rateSource: "default",
+      rateUpdatedAt: "",
+      duty: Math.max(0, toNumber(legacy.duty)),
+      dutyLimit: DUTY_LIMIT_USD,
+      course: {
+        city: typeof course.city === "string" ? course.city : "",
+        style: typeof course.style === "string" ? course.style : ""
+      },
+      stops: normalizeFlagMap(legacy.stops),
+      checks: normalizeFlagMap(legacy.checks),
+      settled: normalizeSettled(legacy.settled)
+    };
+  }
+
+  /** 저장된 여행 하나를 안전한 모양으로 정리한다. */
+  function normalizeTrip(raw) {
+    var trip = makeTrip({
+      id: raw && raw.id != null ? String(raw.id) : "",
+      name: raw && raw.name,
+      preset: raw && raw.preset,
+      now: raw && typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
+      legacy: raw || {}
+    });
+    if (raw && typeof raw.rateSource === "string" && ["default", "manual", "live", "preset"].indexOf(raw.rateSource) !== -1) {
+      trip.rateSource = raw.rateSource;
+    }
+    if (raw && typeof raw.rateUpdatedAt === "string") trip.rateUpdatedAt = raw.rateUpdatedAt;
+    if (raw && toNumber(raw.dutyLimit) > 0) trip.dutyLimit = toNumber(raw.dutyLimit);
+    return trip;
+  }
+
+  /** 예전 버전(단일 장부) 값 → 여행 장부 저장소. 처음 설치한 사람은 기본 여행 하나가 생긴다. */
+  function migrateLegacy(legacy, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var trip = makeTrip({
+      name: opts.name || "내 여행",
+      now: opts.now,
+      legacy: legacy || {}
+    });
+    return { version: 2, activeId: trip.id, trips: [trip] };
+  }
+
+  function normalizeStore(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.trips) || !raw.trips.length) return null;
+    var seen = Object.create(null);
+    var trips = [];
+    raw.trips.slice(0, MAX_TRIPS).forEach(function (item, index) {
+      var trip = normalizeTrip(item);
+      if (seen[trip.id]) trip.id = trip.id + "-" + index;
+      seen[trip.id] = true;
+      trips.push(trip);
+    });
+    var activeId = typeof raw.activeId === "string" && seen[raw.activeId] ? raw.activeId : trips[0].id;
+    return { version: 2, activeId: activeId, trips: trips };
+  }
+
+  function findTrip(store, id) {
+    if (!store || !Array.isArray(store.trips)) return null;
+    for (var i = 0; i < store.trips.length; i += 1) {
+      if (store.trips[i].id === id) return store.trips[i];
+    }
+    return null;
+  }
+
   return {
     DEFAULT_RATES: DEFAULT_RATES,
     CURRENCY_ORDER: CURRENCY_ORDER,
+    CURRENCY_INFO: CURRENCY_INFO,
     DUTY_LIMIT_USD: DUTY_LIMIT_USD,
     MAX_RATE: MAX_RATE,
+    MAX_TRIPS: MAX_TRIPS,
+    DEFAULT_MEMBERS: DEFAULT_MEMBERS,
+    CATEGORIES: CATEGORIES,
+    PRESETS: PRESETS,
     toNumber: toNumber,
     isPlainNumber: isPlainNumber,
     ratesFromInputs: ratesFromInputs,
+    ratesFromFields: ratesFromFields,
+    ratesFromApi: ratesFromApi,
     shouldShowOfflineBanner: shouldShowOfflineBanner,
     isCurrency: isCurrency,
+    currencyInfo: currencyInfo,
+    rateUnit: rateUnit,
+    rateLabel: rateLabel,
+    isCategory: isCategory,
+    categoryOf: categoryOf,
+    isPreset: isPreset,
+    presetById: presetById,
+    presetLabel: presetLabel,
+    presetMark: presetMark,
+    applyPreset: applyPreset,
+    normalizeDate: normalizeDate,
+    shortDate: shortDate,
     sanitizeRates: sanitizeRates,
     rateOf: rateOf,
     toKrw: toKrw,
@@ -366,8 +841,17 @@
     normalizeMembers: normalizeMembers,
     normalizeExpenses: normalizeExpenses,
     buildSettlement: buildSettlement,
+    usedCurrencies: usedCurrencies,
     buildShareText: buildShareText,
+    buildSettlementImage: buildSettlementImage,
     rateLine: rateLine,
-    dutyStatus: dutyStatus
+    dutyStatus: dutyStatus,
+    normalizeFlagMap: normalizeFlagMap,
+    normalizeSettled: normalizeSettled,
+    makeTrip: makeTrip,
+    normalizeTrip: normalizeTrip,
+    migrateLegacy: migrateLegacy,
+    normalizeStore: normalizeStore,
+    findTrip: findTrip
   };
 });

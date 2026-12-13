@@ -564,3 +564,96 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- 여행 장부 · 프리셋 ---------- */
+.trip-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
+.btn.sm { padding: 8px 11px; font-size: 12.5px; }
+.btn.wide { width: 100%; }
+.chip-trip { display: inline-flex; align-items: center; gap: 5px; max-width: 70vw; }
+.chip-trip > .chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44vw; }
+.chip-num {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--sky-soft);
+  color: var(--sky);
+}
+.chip.active .chip-num { background: rgba(255, 255, 255, 0.26); color: #fff; }
+
+.sub-block { margin-top: 13px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.sub-head { margin-bottom: 8px; }
+.sub-title { font-size: 14.5px; font-weight: 800; letter-spacing: -0.01em; }
+
+/* ---------- 참여자 고르기 ---------- */
+.part-chips { flex-wrap: wrap; overflow-x: visible; margin-bottom: 2px; }
+.part-chip { font-size: 12px; padding: 6px 10px; }
+.part-all { font-size: 12px; padding: 6px 10px; border-style: dashed; }
+
+/* ---------- 환율 ---------- */
+.rate-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.rate-tools .rate-updated { margin-top: 0; flex: 1 1 140px; font-size: 11px; }
+.rates-card #rateFields { margin-bottom: 10px; }
+
+/* ---------- 정산 완료 ---------- */
+.transfer-right { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.settle-done {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 5px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.settle-done.on { background: var(--mint); border-color: var(--mint); color: #fff; }
+.settle-done:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+.transfer-done .settle-who,
+.transfer-done .settle-amt { opacity: 0.55; }
+.settle-all-done { font-size: 12.5px; font-weight: 800; color: var(--mint); margin-top: 6px; }
+
+/* ---------- 정산표 이미지 ---------- */
+.shot-preview { margin-top: 10px; }
+.shot-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+/* ---------- 토스트 되돌리기 버튼 ---------- */
+.toast {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.toast-act {
+  pointer-events: auto;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.toast-act:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+@media (max-width: 380px) {
+  .chip-trip > .chip-name { max-width: 38vw; }
+}
