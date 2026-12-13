@@ -801,6 +801,11 @@
       saveLedger();
       renderSettlement();
 
+      // 다음 지출은 다시 전원으로 시작한다. 앞 지출에서 뺀 사람이 말없이 계속 빠지면
+      // 나눠야 할 사람이 빠진 채로 정산되기 때문이다.
+      picks = Object.create(null);
+      renderParticipants();
+
       titleInput.value = "";
       amountInput.value = "";
       titleInput.focus();
