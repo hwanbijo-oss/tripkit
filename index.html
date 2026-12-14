@@ -13,7 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png">
-<link rel="stylesheet" href="./styles.css?v=6">
+<link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
 <div class="app">
@@ -79,7 +79,7 @@
           <h2 class="card-title">💸 지출 적기</h2>
           <span class="pill mint" id="ratePill">₩</span>
         </div>
-        <form id="expenseForm" autocomplete="off">
+        <form id="expenseForm" autocomplete="off" novalidate>
           <div class="field">
             <label class="label" for="expenseTitle">무엇에 썼나요?</label>
             <input class="input" id="expenseTitle" type="text" maxlength="40" placeholder="예: 라멘, 택시, 숙소" enterkeyhint="next" required>
@@ -143,6 +143,10 @@
         </div>
         <details class="share-preview">
           <summary>공유 문구 미리 보기</summary>
+          <div class="share-mode" role="group" aria-label="공유 문구 형식">
+            <button type="button" id="shareModeDetail" class="active" aria-pressed="true">상세</button>
+            <button type="button" id="shareModeBrief" aria-pressed="false">요약</button>
+          </div>
           <pre class="share-text" id="shareText"></pre>
         </details>
         <div class="shot-preview" id="shotPreviewWrap" hidden>
@@ -197,7 +201,7 @@
         </div>
         <div class="duty-status ok" id="dutyStatus" aria-live="polite"></div>
         <p class="hint" id="dutyTip">술 2병(2L·$400 이하)·담배 200개비·향수 100ml는 $800과 별도로 면세예요.</p>
-        <p class="hint">초과분은 입국장에서 자진신고해야 해요.</p>
+        <p class="hint" id="dutyHint">초과분은 입국장에서 자진신고해야 해요.</p>
       </div>
 
       <div class="card">
@@ -231,7 +235,7 @@
   </div>
 </div>
 
-<script src="./calc.js?v=6" defer></script>
-<script src="./app.js?v=6" defer></script>
+<script src="./calc.js?v=7" defer></script>
+<script src="./app.js?v=7" defer></script>
 </body>
 </html>

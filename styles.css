@@ -322,6 +322,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .del-btn:focus-visible { outline: 2px solid var(--sky); }
 
 .share-preview { margin-top: 10px; }
+.share-preview[open] > summary { margin-bottom: 2px; }
 .share-preview summary {
   font-size: 12px;
   font-weight: 700;
@@ -506,6 +507,47 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .nav-btn:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
 .nav-ico { font-size: 19px; line-height: 1.15; }
 .nav-btn > span:last-child { white-space: nowrap; }
+
+/* ---------- 잘못 적은 칸 강조 ---------- */
+.input.field-bad {
+  border-color: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.26);
+  animation: field-shake 0.32s ease;
+}
+@keyframes field-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .input.field-bad { animation: none; }
+}
+
+/* ---------- 공유 문구 형식 토글 ---------- */
+.share-mode {
+  display: inline-flex;
+  gap: 3px;
+  margin-top: 8px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.share-mode button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.share-mode button.active { background: var(--sky); color: #fff; }
+.share-mode button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 
 /* ---------- 토스트 ---------- */
 .toast {

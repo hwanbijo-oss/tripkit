@@ -12,6 +12,7 @@
     panel: "tripkit.panel.v1",
     lastEntry: "tripkit.lastEntry.v1",
     air: "tripkit.air.v1",
+    shareMode: "tripkit.shareMode.v1",
     legacy: {
       members: "tripkit.members.v1",
       expenses: "tripkit.expenses.v1",
@@ -112,6 +113,32 @@
     box.classList.add("show");
     if (toastTimer) window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(hideToast, opts.duration || (toastAction ? 4000 : 2600));
+  }
+
+  /* 잘못 적은 칸을 붉게 강조하고 안내 토스트를 띄운다.
+     폰에서는 칸이 키보드에 가리는 경우가 많아 화면 가운데로 끌어올린 뒤 초점을 준다. */
+  var fieldFlagTimer = null;
+
+  function flagField(input, message) {
+    if (!input) return;
+    input.setAttribute("aria-invalid", "true");
+    input.classList.remove("field-bad");
+    void input.offsetWidth; /* 같은 칸을 다시 누를 때도 강조 애니메이션이 처음부터 돈다 */
+    input.classList.add("field-bad");
+    if (input.scrollIntoView) {
+      try {
+        input.scrollIntoView({ block: "center", behavior: "smooth" });
+      } catch (e) {
+        input.scrollIntoView();
+      }
+    }
+    input.focus();
+    if (fieldFlagTimer) window.clearTimeout(fieldFlagTimer);
+    fieldFlagTimer = window.setTimeout(function () {
+      input.classList.remove("field-bad");
+      input.removeAttribute("aria-invalid");
+    }, 2400);
+    toast(message, { duration: 3200 });
   }
 
   function setupToast() {
@@ -748,27 +775,22 @@
       var amountInput = $("expenseAmount");
       var title = titleInput.value.trim();
       var rawAmount = amountInput.value.trim();
-      var amount = Calc.toNumber(rawAmount);
 
       if (!title) {
-        titleInput.focus();
-        toast("무엇에 썼는지 적어주세요.");
+        flagField(titleInput, "무엇에 썼는지 적어주세요.");
         return;
       }
-      if (rawAmount && !Calc.isPlainNumber(rawAmount)) {
-        amountInput.focus();
-        toast("금액은 숫자로만 적어주세요. (예: 12000)");
+      // 0원·음수·글자·너무 큰 금액은 칸을 강조하고 토스트로 이유를 알린다.
+      // (예전에는 폰 기본 검증이 먼저 막아 토스트 없이 멈춘 것처럼 보였다.)
+      var amountCheck = Calc.validateAmountInput(rawAmount);
+      if (!amountCheck.ok) {
+        flagField(amountInput, amountCheck.message);
         return;
       }
-      if (!(amount > 0)) {
-        amountInput.focus();
-        toast("금액을 0보다 크게 적어주세요.");
-        return;
-      }
-      if (amount > 100000000) {
-        amountInput.focus();
-        toast("금액이 너무 커요. 1억 미만으로 적어주세요.");
-        return;
+      var amount = amountCheck.amount;
+      if (amountInput.classList.contains("field-bad")) {
+        amountInput.classList.remove("field-bad");
+        amountInput.removeAttribute("aria-invalid");
       }
       var payer = $("expensePayer").value;
       if (!payer) {
@@ -845,16 +867,70 @@
     });
 
     $("copyBtn").addEventListener("click", function () {
-      var settlement = state.settlement || Calc.buildSettlement(state.members, state.expenses, state.rates);
-      var text = Calc.buildShareText(settlement, {
-        dateLabel: todayLabel(),
-        tripName: currentTrip().name,
-        settled: state.settled
-      });
-      copyText(text);
+      copyText(currentShareText());
     });
 
     $("imgBtn").addEventListener("click", saveSettlementImage);
+  }
+
+  /* ---------------- 공유 문구 (상세·요약) ---------------- */
+  var shareMode = "detail";
+
+  function currentShareText(settlement) {
+    var s =
+      settlement ||
+      state.settlement ||
+      Calc.buildSettlement(state.members, state.expenses, state.rates);
+    return Calc.buildShareText(s, {
+      dateLabel: todayLabel(),
+      tripName: currentTrip().name,
+      settled: state.settled,
+      mode: shareMode
+    });
+  }
+
+  function renderShareMode() {
+    var detailBtn = $("shareModeDetail");
+    var briefBtn = $("shareModeBrief");
+    if (detailBtn && briefBtn) {
+      [[detailBtn, "detail"], [briefBtn, "brief"]].forEach(function (pair) {
+        var on = shareMode === pair[1];
+        pair[0].classList.toggle("active", on);
+        pair[0].setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    $("shareText").textContent = currentShareText();
+  }
+
+  function setShareMode(mode) {
+    var next = mode === "brief" ? "brief" : "detail";
+    if (next === shareMode) {
+      renderShareMode();
+      return;
+    }
+    shareMode = next;
+    writeJSON(KEYS.shareMode, shareMode);
+    renderShareMode();
+    toast(
+      shareMode === "brief" ? "짧은 요약 문구로 바꿨어요." : "지출 내역까지 담은 상세 문구로 바꿨어요."
+    );
+  }
+
+  function setupShareMode() {
+    shareMode = readJSON(KEYS.shareMode, "detail") === "brief" ? "brief" : "detail";
+    var detailBtn = $("shareModeDetail");
+    var briefBtn = $("shareModeBrief");
+    if (detailBtn) {
+      detailBtn.addEventListener("click", function () {
+        setShareMode("detail");
+      });
+    }
+    if (briefBtn) {
+      briefBtn.addEventListener("click", function () {
+        setShareMode("brief");
+      });
+    }
+    renderShareMode();
   }
 
   function deleteExpense(id) {
@@ -912,9 +988,23 @@
       var head = el("div", "settle-row");
       head.appendChild(el("span", "settle-k", "1인당"));
       head.appendChild(
-        el("span", "mono", Calc.formatWon(s.perPerson) + " · " + s.members.length + "명" + (s.partial ? " (전원 기준)" : ""))
+        el(
+          "span",
+          "mono",
+          Calc.moneyRange(s.perPerson, s.perPersonMax) + " · " + s.members.length + "명" +
+            (s.partial ? " (전원 기준)" : "")
+        )
       );
       box.appendChild(head);
+      if (s.perPersonRemainder > 0) {
+        box.appendChild(
+          el(
+            "p",
+            "empty",
+            "총액이 딱 나눠지지 않아 " + s.perPersonRemainder + "명이 1원씩 더 내요. 송금 합계는 총액과 같아요."
+          )
+        );
+      }
 
       if (s.transfers.length) {
         s.transfers.forEach(function (t) {
@@ -964,11 +1054,7 @@
       }
     }
 
-    $("shareText").textContent = Calc.buildShareText(s, {
-      dateLabel: todayLabel(),
-      tripName: currentTrip().name,
-      settled: state.settled
-    });
+    renderShareMode();
     renderExpenseList(s);
   }
 
@@ -1794,6 +1880,9 @@
     }
 
     $("dutyLimitPill").textContent = "한도 $" + Calc.formatMoney(limit, "USD").replace("$", "");
+    /* 초과 안내는 결과 영역에서 한 번만 보여 준다. 고정 설명 줄은 초과하지 않았을 때만 남긴다. */
+    var hint = $("dutyHint");
+    if (hint) hint.hidden = status.over > 0;
     var preset = Calc.presetById(state.preset);
     $("dutyTip").textContent = preset
       ? preset.tip
@@ -1947,6 +2036,7 @@
 
     setupTabs();
     setupToast();
+    setupShareMode();
     setupTrips();
     setupPresets();
     setupMembers();

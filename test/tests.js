@@ -986,6 +986,124 @@
         eq(calc.parseBackup(bom).ok, true, "BOM 붙은 JSON도 읽는다");
         eq(calc.parseBackup(bom).tripCount, 1, "BOM 파일 여행 수");
       }
+    },
+    {
+      name: "[1원] 1인당 × 인원이 총액과 1원도 어긋나지 않는다",
+      run: function (calc) {
+        var cases = [
+          { total: 10000, n: 3 },
+          { total: 10001, n: 3 },
+          { total: 100, n: 7 },
+          { total: 12345, n: 4 },
+          { total: 1, n: 3 },
+          { total: 0, n: 3 },
+          { total: 9999, n: 2 }
+        ];
+        cases.forEach(function (c) {
+          var split = calc.splitPerPerson(c.total, c.n);
+          eq(split.perPerson * c.n + split.remainder, Math.round(c.total), "총액 " + c.total + " · " + c.n + "명");
+          ok(split.remainder >= 0 && split.remainder < c.n, "나머지 범위 " + c.total);
+          eq(split.perPersonMax, split.perPerson + (split.remainder > 0 ? 1 : 0), "1원 더 내는 몫 " + c.total);
+        });
+        eq(calc.splitPerPerson(10000, 0).perPerson, 0, "인원 0명");
+        eq(calc.splitPerPerson(-100, 3).perPerson, 0, "음수 총액");
+      }
+    },
+    {
+      name: "[1원] 장부의 1인당·송금 금액이 총액과 맞는다",
+      run: function (calc) {
+        [
+          [10000, ["가", "나", "다"]],
+          [10001, ["가", "나", "다"]],
+          [12345, ["가", "나", "다", "라"]],
+          [999, ["가", "나"]]
+        ].forEach(function (pair) {
+          var members = pair[1];
+          var s = calc.buildSettlement(
+            members,
+            [{ id: "x", title: "테스트", amount: pair[0], currency: "KRW", payer: members[0] }],
+            calc.DEFAULT_RATES
+          );
+          eq(s.total, pair[0], "총액 " + pair[0]);
+          eq(s.perPerson * members.length + s.perPersonRemainder, pair[0], "1인당×인원+나머지 " + pair[0]);
+          // 결제한 사람도 자기 몫을 부담하므로, 송금 합계는 총액에서 자기 몫을 뺀 금액이다 (±1원 단수).
+          near(
+            sum(s.transfers, function (t) {
+              return t.amount;
+            }),
+            Math.round(pair[0] - pair[0] / members.length),
+            1,
+            "받을 돈 합계 " + pair[0]
+          );
+          var text = calc.buildShareText(s, { dateLabel: "12/14", settled: {} });
+          ok(text.indexOf(calc.moneyRange(s.perPerson, s.perPersonMax)) !== -1, "공유 문구의 1인당 " + pair[0]);
+        });
+        var even = calc.buildSettlement(
+          ["가", "나"],
+          [{ id: "y", title: "짝", amount: 10000, currency: "KRW", payer: "가" }],
+          calc.DEFAULT_RATES
+        );
+        eq(even.perPersonRemainder, 0, "딱 떨어지는 총액의 나머지");
+        eq(even.perPersonMax, even.perPerson, "딱 떨어질 때 1원 폭 없음");
+      }
+    },
+    {
+      name: "[공유] 요약 문구는 짧고 핵심만 담는다",
+      run: function (calc) {
+        var members = ["나", "지훈", "서연"];
+        var expenses = [];
+        for (var i = 0; i < 6; i += 1) {
+          expenses.push({
+            id: "e" + i,
+            title: "지출 " + i,
+            amount: 12000,
+            currency: "KRW",
+            payer: i % 2 ? "지훈" : "나",
+            date: "2026-12-14",
+            category: "food"
+          });
+        }
+        var s = calc.buildSettlement(members, expenses, calc.DEFAULT_RATES);
+        var detail = calc.buildShareText(s, { tripName: "도쿄 3박", dateLabel: "12/14", settled: {} });
+        var brief = calc.buildShareText(s, { tripName: "도쿄 3박", dateLabel: "12/14", settled: {}, mode: "brief" });
+        ok(brief.indexOf("도쿄 3박") !== -1, "여행 이름");
+        ok(brief.indexOf("총 " + calc.formatWon(s.total)) !== -1, "총액");
+        ok(brief.indexOf("1인 " + calc.moneyRange(s.perPerson, s.perPersonMax)) !== -1, "1인당");
+        ok(brief.indexOf("💸 보낼 돈") !== -1, "송금 안내");
+        ok(brief.indexOf("🧾 지출 내역") === -1, "지출 목록 없음");
+        ok(brief.indexOf("지출 6건") !== -1, "지출 건수 안내");
+        ok(brief.length < detail.length, "상세보다 짧다");
+        ok(brief.split("\n").length <= 7, "줄 수 7줄 이하");
+        ok(calc.buildShareBrief(s, { tripName: "도쿄 3박" }).indexOf("도쿄 3박") !== -1, "buildShareBrief 직접 호출");
+        var empty = calc.buildShareBrief(calc.buildSettlement([], [], calc.DEFAULT_RATES), {});
+        ok(empty.indexOf("아직 적은 지출이 없어요") !== -1, "빈 장부 요약");
+      }
+    },
+    {
+      name: "[입력] 0원·음수·빈칸 금액은 이유를 알려준다",
+      run: function (calc) {
+        eq(calc.validateAmountInput("0").ok, false, "0원 거부");
+        eq(calc.validateAmountInput("0").code, "zero", "0원 코드");
+        ok(calc.validateAmountInput("0").message.length > 5, "0원 안내 문구");
+        eq(calc.validateAmountInput("-5000").code, "negative", "음수 코드");
+        eq(calc.validateAmountInput("-5000").ok, false, "음수 거부");
+        eq(calc.validateAmountInput("  ").code, "empty", "빈칸");
+        eq(calc.validateAmountInput("12abc").code, "nan", "글자 섞임");
+        eq(calc.validateAmountInput("1e5").code, "nan", "지수 표기");
+        eq(calc.validateAmountInput("200000000").code, "big", "너무 큰 값");
+        eq(calc.validateAmountInput("12000").ok, true, "정상 금액");
+        eq(calc.validateAmountInput("12000").amount, 12000, "정상 금액 값");
+        eq(calc.validateAmountInput(" 1,200 ").amount, 1200, "쉬표 허용");
+        eq(calc.validateAmountInput("45.5").amount, 45.5, "소수 금액");
+      }
+    },
+    {
+      name: "[금액] 1원 폭 표기",
+      run: function (calc) {
+        eq(calc.moneyRange(33333, 33333), "33,333원", "같은 금액");
+        eq(calc.moneyRange(33333, 33334), "33,333~33,334원", "1원 폭");
+        eq(calc.moneyRange(0, 1), "0~1원", "0원대");
+      }
     }
   ];
 

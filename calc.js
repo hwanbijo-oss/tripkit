@@ -366,6 +366,61 @@
     return formatInt(amount) + "원";
   }
 
+  /**
+   * 1원 단수가 있는 금액 폭을 한 칸에 보여 준다.
+   * 같으면 "33,333원", 다르면 "33,333~33,334원".
+   */
+  function moneyRange(from, to) {
+    var lo = Math.round(toNumber(from));
+    var hi = Math.round(toNumber(to));
+    if (hi <= lo) return formatWon(lo);
+    return formatInt(lo) + "~" + formatWon(hi);
+  }
+
+  /**
+   * 총액을 인원수로 나눈 1인당 몫.
+   * 반올림만 하면 "1인당 × 인원"이 총액과 1원 어긋나므로 내림 몫과 나머지를 함께 돌려준다.
+   * perPerson × count + remainder === total 이 항상 성립한다.
+   */
+  function splitPerPerson(total, count) {
+    var n = Math.floor(toNumber(count));
+    var amount = Math.max(0, Math.round(toNumber(total)));
+    if (!(n > 0)) return { perPerson: 0, perPersonMax: 0, remainder: 0, total: amount, count: 0 };
+    var per = Math.floor(amount / n);
+    var remainder = amount - per * n;
+    return {
+      perPerson: per,
+      perPersonMax: remainder > 0 ? per + 1 : per,
+      remainder: remainder,
+      total: amount,
+      count: n
+    };
+  }
+
+  /**
+   * 지출 금액 입력 검증. 화면은 이 결과의 문구를 그대로 안내 토스트로 띄운다.
+   * 0원·음수도 "무반응"이 아니라 이유를 알려 줘야 하므로 code로 갈라 둔다.
+   */
+  function validateAmountInput(raw) {
+    var text = raw === undefined || raw === null ? "" : String(raw).trim();
+    if (!text) return { ok: false, code: "empty", message: "금액을 적어주세요. (예: 12000)" };
+    if (!isPlainNumber(text)) {
+      return { ok: false, code: "nan", message: "금액은 숫자로만 적어주세요. (예: 12000)" };
+    }
+    var value = toNumber(text);
+    if (!(value > 0)) {
+      return {
+        ok: false,
+        code: value < 0 ? "negative" : "zero",
+        message: value < 0 ? "금액은 0원보다 커야 해요. 마이너스는 적을 수 없어요." : "금액은 0원보다 크게 적어주세요."
+      };
+    }
+    if (value > 100000000) {
+      return { ok: false, code: "big", message: "금액이 너무 커요. 1억 미만으로 적어주세요." };
+    }
+    return { ok: true, code: "ok", amount: Math.round(value * 100) / 100, message: "" };
+  }
+
   function normalizeMembers(members) {
     var out = [];
     var seen = Object.create(null);
@@ -465,7 +520,8 @@
     });
 
     var count = counted.length;
-    var perPerson = names.length ? total / names.length : 0;
+    /* 1인당은 내림 몫 + 나머지로 나눠, 1인당 × 인원이 총액과 1원도 어긋나지 않게 한다. */
+    var perShare = splitPerPerson(total, names.length);
     var balances = names.map(function (name) {
       return {
         name: name,
@@ -538,7 +594,9 @@
       rates: safeRates,
       total: Math.round(total),
       count: count,
-      perPerson: Math.round(perPerson),
+      perPerson: perShare.perPerson,
+      perPersonMax: perShare.perPersonMax,
+      perPersonRemainder: perShare.remainder,
       partial: partial,
       balances: balances,
       transfers: transfers,
@@ -577,8 +635,11 @@
     return "환율 " + parts.join(" · ");
   }
 
-  /** 단톡방에 붙여넣을 정산 공유 문구. */
-  function buildShareText(settlement, options) {
+  /**
+   * 요약형 공유 문구 — 지출이 많아도 단톡방에 짧게 붙도록 핵심만 남긴다.
+   * 여행 이름·총액·1인당·보낼 돈 위주이고, 지출 내역은 건수만 알려 준다.
+   */
+  function buildShareBrief(settlement, options) {
     var s = settlement || buildSettlement([], [], DEFAULT_RATES);
     var opts = options && typeof options === "object" ? options : {};
     var dateLabel = typeof opts.dateLabel === "string" ? opts.dateLabel : "";
@@ -589,10 +650,50 @@
     if (dateLabel) head += " · " + dateLabel;
     var lines = [head];
 
+    if (!s.count) {
+      lines.push("아직 적은 지출이 없어요.");
+      return lines.join("\n");
+    }
+
+    lines.push(
+      "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " + moneyRange(s.perPerson, s.perPersonMax) +
+        (s.partial ? " (일부만 나눈 지출 포함)" : "")
+    );
+
+    if (s.transfers && s.transfers.length) {
+      lines.push("💸 보낼 돈");
+      s.transfers.forEach(function (t) {
+        var sent = toNumber(settled[t.key]) === t.amount;
+        lines.push("· " + t.from + " → " + t.to + " " + formatWon(t.amount) + (sent ? " ✓ 완료" : ""));
+      });
+    } else {
+      lines.push("💸 보낼 돈 없음");
+    }
+
+    if (s.orphan && s.orphan.count) {
+      lines.push("※ 결제자가 멤버에 없는 지출 " + s.orphan.count + "건은 빠져 있어요.");
+    }
+    lines.push("지출 " + s.expenses.length + "건 · 자세한 내역은 트립킷에서");
+    return lines.join("\n");
+  }
+
+  /** 단톡방에 붙여넣을 정산 공유 문구. options.mode가 "brief"면 요약형으로 쓴다. */
+  function buildShareText(settlement, options) {
+    var s = settlement || buildSettlement([], [], DEFAULT_RATES);
+    var opts = options && typeof options === "object" ? options : {};
+    if (opts.mode === "brief") return buildShareBrief(s, opts);
+    var dateLabel = typeof opts.dateLabel === "string" ? opts.dateLabel : "";
+    var tripName = typeof opts.tripName === "string" ? opts.tripName.trim() : "";
+    var settled = opts.settled && typeof opts.settled === "object" ? opts.settled : {};
+    var head = "🧳 트립킷 정산";
+    if (tripName) head += " · " + tripName;
+    if (dateLabel) head += " · " + dateLabel;
+    var lines = [head];
+
     if (s.count) {
       lines.push(
-        "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " + formatWon(s.perPerson) +
-          (s.partial ? " (일부만 나눈 지출 포함)" : "")
+        "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " +
+          moneyRange(s.perPerson, s.perPersonMax) + (s.partial ? " (일부만 나눈 지출 포함)" : "")
       );
     } else {
       lines.push("아직 적은 지출이 없어요.");
@@ -667,7 +768,8 @@
       title: "트립킷 정산",
       headline: s.count ? "총 " + formatWon(s.total) : "지출 없음",
       subline: s.count
-        ? s.members.length + "명 · 1인 " + formatWon(s.perPerson) + (s.partial ? " (일부만 나눈 지출 포함)" : "")
+        ? s.members.length + "명 · 1인 " + moneyRange(s.perPerson, s.perPersonMax) +
+          (s.partial ? " (일부만 나눈 지출 포함)" : "")
         : "지출을 적으면 여기에 정산표가 만들어져요",
       rateText: s.count ? rateLine(s.rates, usedCurrencies(s)) : "",
       transfers: s.transfers.map(function (t) {
@@ -1051,11 +1153,15 @@
     formatInt: formatInt,
     formatWon: formatWon,
     formatMoney: formatMoney,
+    moneyRange: moneyRange,
+    splitPerPerson: splitPerPerson,
+    validateAmountInput: validateAmountInput,
     normalizeMembers: normalizeMembers,
     normalizeExpenses: normalizeExpenses,
     buildSettlement: buildSettlement,
     usedCurrencies: usedCurrencies,
     buildShareText: buildShareText,
+    buildShareBrief: buildShareBrief,
     buildSettlementImage: buildSettlementImage,
     CSV_BOM: CSV_BOM,
     csvCell: csvCell,
