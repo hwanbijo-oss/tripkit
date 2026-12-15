@@ -1104,6 +1104,208 @@
         eq(calc.moneyRange(33333, 33334), "33,333~33,334원", "1원 폭");
         eq(calc.moneyRange(0, 1), "0~1원", "0원대");
       }
+    },
+
+    /* ================= v4 추가 기능 (2026-12-16) ================= */
+
+    /* ---- 1. 30초 코스 해외 도시 확장 ---- */
+    {
+      name: "[코스] 모든 도시에 3가지 코스가 들어 있다",
+      run: function (calc) {
+        var cities = calc.COURSE_CITIES;
+        ok(cities.length >= 15, "도시 수 " + cities.length);
+        var ids = {};
+        cities.forEach(function (city) {
+          ok(!!city.id, "도시 id");
+          ok(!ids[city.id], "id 중복 없음: " + city.id);
+          ids[city.id] = true;
+          ok(city.name.length > 0, city.id + " 이름");
+          ok(city.flag.length > 0, city.id + " 국기");
+          ok(city.span.length > 0, city.id + " 기간");
+          ok(city.note.length > 1, city.id + " 한 줄 소개");
+          eq(calc.isPreset(city.preset), true, city.id + " 여행지 프리셋 연결");
+          calc.COURSE_STYLES.forEach(function (style) {
+            var stops = calc.courseStops(city.id, style.id);
+            ok(stops.length >= 2, city.id + " · " + style.id + " 코스");
+            stops.forEach(function (stop) {
+              ok(/^[0-2]\d:[0-5]\d$/.test(stop.t), city.id + " 시간 " + stop.t);
+              ok(stop.n.length > 1, city.id + " 장소 이름");
+              ok(stop.d.length > 3, city.id + " 설명");
+            });
+          });
+        });
+        eq(calc.courseStops("없는도시", "food").length, 0, "없는 도시");
+        eq(calc.courseStops("tokyo", "없는스타일").length, 0, "없는 스타일");
+        eq(calc.cityById("tokyo").name, "도쿄", "도쿄");
+        eq(calc.cityById("없는도시"), null, "없는 도시 조회");
+      }
+    },
+    {
+      name: "[코스] 타이베이·방콕·다낭·뉴욕·파리와 서울·제주·도쿄가 있다",
+      run: function (calc) {
+        var wanted = ["taipei", "bangkok", "danang", "newyork", "paris", "seoul", "jeju", "tokyo", "osaka", "busan", "kyoto", "london"];
+        wanted.forEach(function (id) {
+          ok(!!calc.cityById(id), id + " 도시");
+        });
+        eq(calc.cityById("taipei").preset, "taiwan", "타이베이 프리셋");
+        eq(calc.cityById("bangkok").preset, "thailand", "방콕 프리셋");
+        eq(calc.cityById("danang").preset, "vietnam", "다낭 프리셋");
+        eq(calc.cityById("newyork").preset, "usa", "뉴욕 프리셋");
+        eq(calc.cityById("paris").preset, "europe", "파리 프리셋");
+        eq(calc.cityById("seoul").preset, "korea", "서울 프리셋");
+        eq(calc.COURSE_STYLES.length, 3, "여행 스타일 3가지");
+      }
+    },
+    {
+      name: "[코스] 여행지 프리셋을 고르면 기본 코스 도시가 이어진다",
+      run: function (calc) {
+        eq(calc.presetCity("japan"), "tokyo", "일본");
+        eq(calc.presetCity("usa"), "newyork", "미국");
+        eq(calc.presetCity("europe"), "paris", "유럽");
+        eq(calc.presetCity("taiwan"), "taipei", "대만");
+        eq(calc.presetCity("thailand"), "bangkok", "태국");
+        eq(calc.presetCity("vietnam"), "danang", "베트남");
+        eq(calc.presetCity("korea"), "seoul", "국내");
+        eq(calc.presetCity("없는프리셋"), "", "없는 프리셋");
+        var groups = calc.courseGroups();
+        eq(groups.length, calc.PRESETS.length, "프리셋마다 도시 묶음");
+        groups.forEach(function (group) {
+          ok(group.cities.length > 0, group.preset.id + " 도시 있음");
+          group.cities.forEach(function (city) {
+            eq(city.preset, group.preset.id, city.id + " 묶음 일치");
+          });
+          var first = calc.presetCity(group.preset.id);
+          eq(group.cities.filter(function (city) {
+            return city.id === first;
+          }).length, 1, group.preset.id + " 기본 도시가 묶음 안에");
+        });
+      }
+    },
+
+    /* ---- 2. 출발 전 필수 체크 직접 추가 ---- */
+    {
+      name: "[체크] 빈칸·중복·초장문은 추가하지 않는다",
+      run: function (calc) {
+        eq(calc.validateCheckLabel("").ok, false, "빈칸");
+        eq(calc.validateCheckLabel("   ").ok, false, "공백만");
+        ok(calc.validateCheckLabel("").error.length > 3, "빈칸 안내");
+        eq(calc.validateCheckLabel("여권 유효기간 6개월 이상 확인").ok, false, "기본 항목과 중복");
+        eq(calc.validateCheckLabel("  우산   챙기기 ").value, "우산 챙기기", "공백 정리");
+        eq(calc.validateCheckLabel("가".repeat(calc.CHECK_MAX_LEN)).ok, true, "최대 길이");
+        eq(calc.validateCheckLabel("가".repeat(calc.CHECK_MAX_LEN + 1)).ok, false, "한 글자 초과");
+        eq(calc.validateCheckLabel("우산", ["우산"]).ok, false, "직접 추가끼리 중복");
+        eq(calc.validateCheckLabel("우산", ["  우산 "]).ok, false, "공백 달라도 중복");
+        eq(calc.addCustomCheck([{ id: "ca", label: "우산" }], "우산").ok, false, "add 중복");
+        eq(calc.addCustomCheck([], "우산", { seed: "a1" }).ok, true, "add 정상");
+      }
+    },
+    {
+      name: "[체크] 추가·삭제·되돌리기가 순서를 지킨다",
+      run: function (calc) {
+        var one = calc.addCustomCheck([], "우산 챙기기", { seed: "aaa1" });
+        eq(one.ok, true, "첫 항목");
+        eq(one.item.id, "caaa1", "id");
+        eq(one.list.length, 1, "목록 길이");
+        var two = calc.addCustomCheck(one.list, "멀미약", { seed: "bbb2" });
+        eq(two.list.length, 2, "두 항목");
+        eq(two.list[1].label, "멀미약", "두 번째 항목");
+
+        var removed = calc.removeCustomCheck(two.list, "caaa1");
+        eq(removed.item.label, "우산 챙기기", "지운 항목");
+        eq(removed.index, 0, "지운 자리");
+        eq(removed.list.length, 1, "남은 항목");
+        eq(removed.list[0].label, "멀미약", "남은 항목 내용");
+
+        var back = calc.restoreCustomCheck(removed.list, removed.item, removed.index);
+        eq(back.length, 2, "되돌린 뒤 길이");
+        eq(back[0].label, "우산 챙기기", "원래 자리로");
+        eq(back[1].label, "멀미약", "뒤 항목 유지");
+        eq(calc.restoreCustomCheck(back, removed.item, 0).length, 2, "이미 있으면 그대로");
+        eq(calc.removeCustomCheck(two.list, "없는id").item, null, "없는 항목");
+        eq(calc.restoreCustomCheck(back, null, 0).length, 2, "빈 항목은 무시");
+
+        var many = [];
+        for (var i = 0; i < calc.MAX_CUSTOM_CHECKS; i += 1) many.push({ id: "cm" + i, label: "항목 " + i });
+        var full = calc.normalizeCustomChecks(many);
+        eq(full.length, calc.MAX_CUSTOM_CHECKS, "최대 개수");
+        eq(calc.addCustomCheck(full, "새 항목").ok, false, "최대 넘김");
+        eq(calc.restoreCustomCheck(full, { id: "cx", label: "새 항목" }, 0).length, calc.MAX_CUSTOM_CHECKS, "최대엔 되돌리지 않음");
+      }
+    },
+    {
+      name: "[체크] 저장된 값이 이상해도 안전한 모양으로 정리한다",
+      run: function (calc) {
+        var list = calc.normalizeCustomChecks([
+          { id: "c1", label: "  우산  " },
+          { id: "c1", label: "멀미약" },
+          { id: "", label: "여권 유효기간 6개월 이상 확인" },
+          { id: "cx", label: "" },
+          { id: "cy", label: "가".repeat(calc.CHECK_MAX_LEN + 1) },
+          null,
+          "문자",
+          3,
+          { id: "cz", label: "멀미약" }
+        ]);
+        eq(list.length, 2, "남은 항목");
+        eq(list[0].label, "우산", "공백 정리");
+        eq(list[1].label, "멀미약", "중복 내용은 한 번만");
+        ok(list[1].id !== "c1", "id 중복은 새 id");
+        eq(calc.normalizeCustomChecks(null).length, 0, "null");
+        eq(calc.normalizeCustomChecks("x").length, 0, "문자");
+        eq(calc.normalizeCustomChecks([{ id: "c9", label: "<img src=x>" }])[0].label, "<img src=x>", "글자는 그대로 둔다");
+      }
+    },
+    {
+      name: "[체크] 직접 추가 항목이 장부·백업에 함께 저장된다",
+      run: function (calc) {
+        var store = calc.normalizeStore({
+          version: 2,
+          trips: [
+            {
+              id: "t1",
+              name: "오사카",
+              customChecks: [{ id: "c1", label: "우산 챙기기" }],
+              checks: { "custom:c1": true, passport: true }
+            }
+          ]
+        });
+        eq(store.trips[0].customChecks.length, 1, "장부에 저장");
+        eq(store.trips[0].customChecks[0].label, "우산 챙기기", "항목 내용");
+        eq(store.trips[0].checks[calc.customCheckKey("c1")], true, "체크 표시 열쇠");
+        eq(calc.customCheckKey("c1"), "custom:c1", "열쇠 모양");
+
+        var text = calc.buildBackup(store, { now: 1797152400000 });
+        var restored = calc.parseBackup(text);
+        eq(restored.ok, true, "백업 읽기");
+        eq(restored.store.trips[0].customChecks.length, 1, "백업 왕복 항목");
+        eq(restored.store.trips[0].customChecks[0].label, "우산 챙기기", "백업 왕복 내용");
+        eq(restored.store.trips[0].checks["custom:c1"], true, "백업 왕복 체크");
+
+        var trip = calc.makeTrip({
+          legacy: {
+            customChecks: [{ id: "c1", label: "가".repeat(calc.CHECK_MAX_LEN + 1) }, { id: "c2", label: "우산" }],
+            course: { city: "paris", style: "photo", cityPicked: true }
+          }
+        });
+        eq(trip.customChecks.length, 1, "잘못된 항목은 버린다");
+        eq(trip.customChecks[0].label, "우산", "남은 항목");
+        eq(trip.course.cityPicked, true, "직접 고른 도시 표시");
+        eq(calc.makeTrip({ legacy: {} }).course.cityPicked, false, "기본은 직접 고르지 않음");
+      }
+    },
+
+    /* ---- 3. 면세 원화 환산이 정산 환율을 따른다 ---- */
+    {
+      name: "[면세] 원화 환산은 1/N 정산의 달러 환율을 따른다",
+      run: function (calc) {
+        eq(calc.dutyKrw(420, 1380), 579600, "기본 환율");
+        eq(calc.dutyKrw(420, 1500), 630000, "바꾼 환율");
+        eq(calc.dutyKrw(420, 0), 579600, "0은 기본 환율");
+        eq(calc.dutyKrw(420, calc.DEFAULT_RATES.USD), calc.dutyKrw(420, 1380), "기본값과 같다");
+        eq(calc.dutyKrw("100", "1400"), 140000, "문자도 읽는다");
+        eq(calc.dutyKrw(-5, 1400), 0, "음수는 0");
+        eq(calc.dutyKrw(0, 1400), 0, "0달러");
+      }
     }
   ];
 

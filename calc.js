@@ -101,6 +101,415 @@
     }
   ];
 
+  /* 30초 코스 — 도시마다 여행 스타일 3가지 코스를 둔다.
+     preset은 1/N 정산의 여행지 프리셋 id라서, 프리셋을 고르면 기본 도시를 이어서 맞춘다. */
+  var COURSE_STYLES = [
+    { id: "food", name: "🍜 맛집·카페" },
+    { id: "photo", name: "📸 풍경·인생샷" },
+    { id: "night", name: "🌙 야경·한잔" }
+  ];
+
+  var COURSE_CITIES = [
+    /* 일본 */
+    { id: "tokyo", name: "도쿄", flag: "🇯🇵", preset: "japan", span: "2박 3일", note: "도심·라멘·야경" },
+    { id: "osaka", name: "오사카", flag: "🇯🇵", preset: "japan", span: "2박 3일", note: "도톤보리 · 쿠시카쓰" },
+    { id: "kyoto", name: "교토", flag: "🇯🇵", preset: "japan", span: "2박 3일", note: "가모강 · 정원 · 기온" },
+    { id: "fukuoka", name: "후쿠오카", flag: "🇯🇵", preset: "japan", span: "1박 2일", note: "야타이 · 라멘" },
+    { id: "matsuyama", name: "마쓰야마", flag: "🇯🇵", preset: "japan", span: "당일", note: "도고 온천 · 도미밥" },
+    { id: "takamatsu", name: "다카마쓰", flag: "🇯🇵", preset: "japan", span: "1박 2일", note: "사누키 우동 · 세토내해" },
+    /* 미국 */
+    { id: "newyork", name: "뉴욕", flag: "🇺🇸", preset: "usa", span: "3박 4일", note: "타임스퀘어 · 공원 · 피자" },
+    { id: "losangeles", name: "로스앤젤레스", flag: "🇺🇸", preset: "usa", span: "3박 4일", note: "해변 · 할리우드 · 타코" },
+    /* 유럽 */
+    { id: "paris", name: "파리", flag: "🇫🇷", preset: "europe", span: "3박 4일", note: "미술관 · 센강 · 카페" },
+    { id: "london", name: "런던", flag: "🇬🇧", preset: "europe", span: "3박 4일", note: "박물관 · 템스 · 펍" },
+    { id: "barcelona", name: "바르셀로나", flag: "🇪🇸", preset: "europe", span: "3박 4일", note: "가우디 · 해변 · 타파스" },
+    /* 대만 */
+    { id: "taipei", name: "타이베이", flag: "🇹🇼", preset: "taiwan", span: "2박 3일", note: "야시장 · 온천 · 야경" },
+    /* 태국 */
+    { id: "bangkok", name: "방콕", flag: "🇹🇭", preset: "thailand", span: "2박 3일", note: "사원 · 야시장 · 루프탑" },
+    /* 베트남 */
+    { id: "danang", name: "다낭", flag: "🇻🇳", preset: "vietnam", span: "2박 3일", note: "바다 · 호이안 · 야시장" },
+    { id: "hochiminh", name: "호찌민", flag: "🇻🇳", preset: "vietnam", span: "2박 3일", note: "카페 · 시장 · 루프탑" },
+    /* 국내 */
+    { id: "seoul", name: "서울", flag: "🇰🇷", preset: "korea", span: "당일", note: "궁 · 시장 · 야경" },
+    { id: "busan", name: "부산", flag: "🌉", preset: "korea", span: "1박 2일", note: "바다 · 시장" },
+    { id: "jeju", name: "제주", flag: "🍊", preset: "korea", span: "2박 3일", note: "바다 · 오름 · 감귤" },
+    { id: "gangneung", name: "강릉", flag: "🌊", preset: "korea", span: "당일", note: "바다 · 커피거리" },
+    { id: "gyeongju", name: "경주", flag: "🏛️", preset: "korea", span: "1박 2일", note: "야경 · 한옥" }
+  ];
+
+  var COURSES = {
+    tokyo: {
+      food: [
+        { t: "11:00", n: "도요스 시장 스시", d: "아침 시장 안 스시집에서 첫 끼" },
+        { t: "14:30", n: "하라주쿠 카페", d: "오모테산도 골목 구경하며 디저트" },
+        { t: "19:00", n: "오모이데요코초", d: "신주쿠 골목 야키토리와 한잔" }
+      ],
+      photo: [
+        { t: "09:30", n: "메이지 신궁", d: "도심 숲 참배길 산책" },
+        { t: "13:00", n: "시부야 스크램블", d: "교차로 위에서 내려다보는 인파" },
+        { t: "17:00", n: "도쿄타워", d: "해 질 녘 전망대에서 시내 한 컷" }
+      ],
+      night: [
+        { t: "19:30", n: "시부야 스카이", d: "옥상에서 보는 도쿄 야경" },
+        { t: "21:30", n: "신주쿠 골든가이", d: "6평 골목 술집 골목" }
+      ]
+    },
+    osaka: {
+      food: [
+        { t: "11:30", n: "신세카이 쿠시카쓰", d: "소스 두 번 찍기 금지, 그 맛" },
+        { t: "14:00", n: "구로몬 시장", d: "참치·우니·타코야키 먹거리" },
+        { t: "19:00", n: "도톤보리", d: "타코야키와 오코노미야키" }
+      ],
+      photo: [
+        { t: "10:00", n: "오사카성", d: "성 앞 광장과 해자 산책" },
+        { t: "14:00", n: "우메다 공중정원", d: "건물 사이로 열린 하늘 전망" },
+        { t: "17:00", n: "아베노 하루카스", d: "해 질 녘 300m 전망대" }
+      ],
+      night: [
+        { t: "19:00", n: "도톤보리 글리코상", d: "오사카 야경의 기본 인증샷" },
+        { t: "21:30", n: "우라난바 골목", d: "관광객 적은 술집 골목" }
+      ]
+    },
+    kyoto: {
+      food: [
+        { t: "10:30", n: "니시키 시장", d: "교토 절임·타마고야키 먹거리" },
+        { t: "13:30", n: "우지 말차 디저트", d: "녹차 파르페와 말차 한 잔" },
+        { t: "18:30", n: "기온 오반자이", d: "카운터 작은 접시 요리" }
+      ],
+      photo: [
+        { t: "09:00", n: "후시미 이나리", d: "사람 적은 오전에 도리이 터널" },
+        { t: "13:00", n: "아라시야마 대나무숲", d: "죽림길과 도게쓰교" },
+        { t: "17:00", n: "기요미즈데라", d: "무대에서 보는 교토 시내 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "가모강 산책", d: "기온 거리와 강변 야경" },
+        { t: "21:00", n: "폰토초 골목", d: "작은 술집이 늘어선 골목" }
+      ]
+    },
+    fukuoka: {
+      food: [
+        { t: "11:00", n: "하카타 이치란 본점", d: "돈코츠 라멘 한 그릇으로 시작" },
+        { t: "14:30", n: "야나기바시 멘타이코", d: "명란 먹거리 골목 구경" },
+        { t: "19:00", n: "나카스 야타이", d: "강변 포장마차에서 하카타 야키토리" }
+      ],
+      photo: [
+        { t: "10:00", n: "오호리 공원", d: "호수 둘레 산책과 보트" },
+        { t: "14:00", n: "모모치 해변", d: "후쿠오카 타워가 한 컷에" },
+        { t: "17:30", n: "후쿠오카 타워", d: "해 질 녘 바다 전망대" }
+      ],
+      night: [
+        { t: "19:30", n: "나카스 야타이 거리", d: "포장마차 10여 곳 중 골라 앉기" },
+        { t: "22:00", n: "텐진 이자카야", d: "2차로 가볍게 한잔" }
+      ]
+    },
+    matsuyama: {
+      food: [
+        { t: "10:30", n: "도미밥 아키요시", d: "우와지마식 도미덮밥으로 첫 끼" },
+        { t: "13:00", n: "오카이도 상점가", d: "수도꼭지에서 나오는 귤주스 한 잔" },
+        { t: "16:30", n: "도고 온천 본관", d: "온천욕 뒤 봇짱 경단 간식" },
+        { t: "19:30", n: "로바다야키 야키토리", d: "시내 이자카야에서 마무리" }
+      ],
+      photo: [
+        { t: "10:00", n: "마쓰야마 성", d: "리프트 타고 성곽에서 시내 전망" },
+        { t: "13:30", n: "반스이소", d: "봇짱 열차와 바다가 같이 담기는 곳" },
+        { t: "16:30", n: "시모나다역", d: "바로 옆이 바다인 무인역 노을" }
+      ],
+      night: [
+        { t: "18:00", n: "도고 온천 상점가", d: "유카타 입고 골목 산책" },
+        { t: "20:00", n: "마쓰야마 시내 이자카야", d: "현지 사케와 안키모 한 접시" }
+      ]
+    },
+    takamatsu: {
+      food: [
+        { t: "10:00", n: "바카이치다이", d: "버터 가마타마 사누키 우동" },
+        { t: "13:30", n: "기타하마 앨리", d: "항구 창고 개조 카페에서 디저트" },
+        { t: "18:30", n: "이치카쿠", d: "다카마쓰 명물 뼈붙은 닭구이" }
+      ],
+      photo: [
+        { t: "09:30", n: "리쓰린 공원", d: "세토내해 배경 일본 정원과 말차" },
+        { t: "13:00", n: "메기지마", d: "페리 20분, 세토내해 바다 산책" },
+        { t: "17:30", n: "선포트 다카마쓰", d: "붉은 유리 등대와 야경" }
+      ],
+      night: [
+        { t: "19:00", n: "기타하마 앨리", d: "골목마다 작은 술집이 이어지는 곳" },
+        { t: "21:00", n: "다카마쓰 야키토리 골목", d: "현지인 가득한 닭구이 골목" }
+      ]
+    },
+    newyork: {
+      food: [
+        { t: "11:00", n: "브루클린 피자", d: "조각 피자 한 판으로 가볍게" },
+        { t: "14:30", n: "첼시 마켓", d: "창고 시장에서 타코·디저트" },
+        { t: "19:00", n: "이스트빌리지 델리", d: "뉴욕식 델리 샌드위치" }
+      ],
+      photo: [
+        { t: "09:30", n: "센트럴파크", d: "호수와 스카이라인을 함께 담기" },
+        { t: "13:00", n: "브루클린 브리지", d: "다리 위에서 맨해튼 스카이라인" },
+        { t: "17:00", n: "탑오브더락", d: "해 질 녘 70층 전망대" }
+      ],
+      night: [
+        { t: "19:30", n: "타임스퀘어", d: "전광판 불빛 아래 한 바퀴" },
+        { t: "21:30", n: "그리니치빌리지 재즈바", d: "작은 클럽 라이브" }
+      ]
+    },
+    losangeles: {
+      food: [
+        { t: "11:00", n: "그랜드 센트럴 마켓", d: "다운타운 푸드홀에서 점심" },
+        { t: "14:30", n: "베니스 비치 카페", d: "보드워크 구경하며 커피" },
+        { t: "19:00", n: "타코 트럭", d: "현지인이 줄 서는 길거리 타코" }
+      ],
+      photo: [
+        { t: "10:00", n: "그리피스 천문대", d: "할리우드 사인과 시내 전망" },
+        { t: "14:00", n: "산타모니카 피어", d: "관람차와 넓은 해변" },
+        { t: "17:30", n: "말리부 노을", d: "태평양으로 지는 해" }
+      ],
+      night: [
+        { t: "19:30", n: "할리우드대로", d: "명예의 거리 야경 산책" },
+        { t: "21:00", n: "루프탑 바", d: "다운타운 스카이라인 한잔" }
+      ]
+    },
+    paris: {
+      food: [
+        { t: "10:30", n: "마레 지구 브런치", d: "골목 카페에서 크루아상과 커피" },
+        { t: "14:00", n: "생제르맹 카페", d: "테라스에서 사람 구경" },
+        { t: "19:00", n: "비스트로 저녁", d: "스테이크 프리트 한 접시" }
+      ],
+      photo: [
+        { t: "09:30", n: "트로카데로", d: "에펠탑이 한 장에 담기는 자리" },
+        { t: "13:00", n: "루브르 박물관", d: "유리 피라미드와 명작 산책" },
+        { t: "17:30", n: "센강 노을", d: "퐁뇌프 다리에서 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "센강 유람선", d: "불 켜진 다리와 에펠탑" },
+        { t: "21:30", n: "몽마르트르", d: "사크레쾨르 앞 파리 야경" }
+      ]
+    },
+    london: {
+      food: [
+        { t: "11:00", n: "보로 마켓", d: "치즈·빵·길거리 음식 투어" },
+        { t: "14:30", n: "소호 카페", d: "쇼핑 골목 사이 애프터눈 티" },
+        { t: "19:00", n: "템스 강변 펍", d: "피시앤칩스에 맥주 한 파인트" }
+      ],
+      photo: [
+        { t: "09:30", n: "타워브리지", d: "템스강과 다리를 한 컷에" },
+        { t: "13:00", n: "대영박물관", d: "무료 입장, 로제타석부터" },
+        { t: "17:00", n: "사우스뱅크", d: "런던아이와 강변 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "웨스트엔드", d: "뮤지컬 극장가 불빛" },
+        { t: "21:30", n: "캠던 펍", d: "라이브 음악 있는 동네 펍" }
+      ]
+    },
+    barcelona: {
+      food: [
+        { t: "11:00", n: "보케리아 시장", d: "하몽·올리브·주스 한 잔" },
+        { t: "14:30", n: "해변 파에야", d: "바르셀로네타 앞 파에야 점심" },
+        { t: "19:30", n: "타파스 바", d: "한 접시씩 골라 먹는 저녁" }
+      ],
+      photo: [
+        { t: "09:30", n: "사그라다 파밀리아", d: "오전 빛이 좋은 가우디 성당" },
+        { t: "13:00", n: "구엘 공원", d: "모자이크 곡선과 시내 전망" },
+        { t: "17:30", n: "몬주익", d: "항구와 시내가 내려다보이는 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "고딕 지구", d: "좁은 골목과 성당 야경" },
+        { t: "21:30", n: "바르셀로네타 해변", d: "밤 바다와 해변 바" }
+      ]
+    },
+    taipei: {
+      food: [
+        { t: "11:00", n: "딘타이펑", d: "샤오롱바오 한 바구니로 시작" },
+        { t: "14:30", n: "시먼딩 망고빙수", d: "더위 식히는 대만 디저트" },
+        { t: "19:00", n: "스린 야시장", d: "치킨·버블티·오징어구이" }
+      ],
+      photo: [
+        { t: "10:00", n: "타이베이 101", d: "89층 전망대에서 시내 한 컷" },
+        { t: "14:00", n: "지우펀", d: "산비탈 골목과 홍등" },
+        { t: "17:30", n: "샹산", d: "101이 보이는 노을 명소" }
+      ],
+      night: [
+        { t: "19:30", n: "스린 야시장", d: "야시장 먹거리 한 바퀴" },
+        { t: "21:30", n: "시먼딩", d: "네온 거리 야경 산책" }
+      ]
+    },
+    bangkok: {
+      food: [
+        { t: "11:00", n: "팟타이 노점", d: "왓포 근처 노점 팟타이" },
+        { t: "14:30", n: "아이콘시암 카페", d: "강변 몰에서 망고 스티키라이스" },
+        { t: "19:00", n: "야오와랏 차이나타운", d: "길거리 해산물과 맥주" }
+      ],
+      photo: [
+        { t: "09:30", n: "왓아룬", d: "차오프라야강 건너 새벽 사원" },
+        { t: "13:00", n: "왓포", d: "누워 있는 와불상" },
+        { t: "17:30", n: "왓사켓 금산", d: "금빛 탑에서 보는 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "짜뚜짝 야시장", d: "주말 저녁에만 열리는 시장" },
+        { t: "21:30", n: "루프탑 바", d: "스카이라인 보며 한잔" }
+      ]
+    },
+    danang: {
+      food: [
+        { t: "10:30", n: "미케 해변 반미", d: "바다 앞에서 반미 하나" },
+        { t: "14:00", n: "호이안 카오라우", d: "호이안식 국수 한 그릇" },
+        { t: "18:30", n: "한시장 해산물", d: "게·새우 구이에 맥주" }
+      ],
+      photo: [
+        { t: "09:00", n: "오행산", d: "동굴 사원과 전망대" },
+        { t: "13:30", n: "호이안 고대도시", d: "노란 벽 골목과 등불" },
+        { t: "17:30", n: "미케 해변", d: "동해로 지는 해" }
+      ],
+      night: [
+        { t: "19:30", n: "호이안 등불 야시장", d: "강에 등불 띄우기" },
+        { t: "21:00", n: "한강 용다리", d: "주말 불꽃쇼와 야경" }
+      ]
+    },
+    hochiminh: {
+      food: [
+        { t: "11:00", n: "벤탄시장 쌀국수", d: "시장 안 로컬 쌀국수" },
+        { t: "14:30", n: "카페 아파트", d: "옛 아파트가 카페로 바뀐 건물" },
+        { t: "19:00", n: "사이공 야시장", d: "먹거리 골목 한 바퀴" }
+      ],
+      photo: [
+        { t: "09:30", n: "통일궁", d: "베트남 현대사의 현장" },
+        { t: "13:00", n: "중앙우체국", d: "노트르담 성당과 함께 한 컷" },
+        { t: "17:00", n: "랜드마크81", d: "전망대에서 보는 사이강 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "응우옌후에 거리", d: "보행 거리 야경 산책" },
+        { t: "21:30", n: "루프탑 바", d: "고층 빌딩 사이 한잔" }
+      ]
+    },
+    seoul: {
+      food: [
+        { t: "11:00", n: "광장시장", d: "육회·빈대떡에 막걸리" },
+        { t: "14:00", n: "익선동 한옥 카페", d: "골목 한옥 개조 카페" },
+        { t: "19:00", n: "을지로 노가리골목", d: "노가리와 생맥주" }
+      ],
+      photo: [
+        { t: "10:00", n: "경복궁", d: "수문장 교대식과 북촌 골목" },
+        { t: "13:30", n: "남산 N서울타워", d: "케이블카 타고 도시 전망" },
+        { t: "17:30", n: "반포 한강공원", d: "달빛무지개분수와 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "을지로 골목", d: "골목 술집 골라 앉기" },
+        { t: "21:30", n: "여의도 한강", d: "강변 야경과 치맥" }
+      ]
+    },
+    busan: {
+      food: [
+        { t: "11:00", n: "해운대 밀면", d: "시원한 밀면으로 시작" },
+        { t: "14:00", n: "부평깡통시장", d: "씨앗호떡·어묵·튀김 투어" },
+        { t: "18:30", n: "광안리 회센터", d: "회 한 접시에 소주 한잔" }
+      ],
+      photo: [
+        { t: "10:00", n: "감천문화마을", d: "알록달록 골목 오르막 뷰" },
+        { t: "13:30", n: "흰여울문화마을", d: "절벽 아래 바다 산책로" },
+        { t: "17:30", n: "광안대교", d: "광안리에서 보는 다리 야경" }
+      ],
+      night: [
+        { t: "19:00", n: "광안리 해변 포차", d: "다리 뷰로 한잔" },
+        { t: "21:30", n: "서면 술집골목", d: "2차로 부산 로컬 술집" }
+      ]
+    },
+    jeju: {
+      food: [
+        { t: "11:00", n: "서귀포 올레국수", d: "멸치 육수 국수 한 그릇" },
+        { t: "14:30", n: "애월 카페", d: "바다 보이는 창가 자리" },
+        { t: "18:30", n: "흑돼지 구이", d: "제주 흑돼지 한 상" }
+      ],
+      photo: [
+        { t: "09:30", n: "성산일출봉", d: "오전에 오르면 사람이 적어요" },
+        { t: "13:00", n: "우도", d: "배 15분, 섬 한 바퀴" },
+        { t: "17:00", n: "새연교", d: "다리 위에서 보는 노을" }
+      ],
+      night: [
+        { t: "19:30", n: "동문 야시장", d: "고기국수·감귤 디저트" },
+        { t: "21:00", n: "애월 바다 카페", d: "밤바다 보며 마무리" }
+      ]
+    },
+    gangneung: {
+      food: [
+        { t: "10:30", n: "초당 순두부", d: "웨이팅 적은 오전에 짬뽕순두부" },
+        { t: "14:00", n: "안목해변 커피거리", d: "바다 보며 드립커피 한 잔" },
+        { t: "17:30", n: "강릉 중앙시장", d: "닭강정·배니·어묵고로케" }
+      ],
+      photo: [
+        { t: "10:00", n: "경포호", d: "소나무 숲길 자전거 산책" },
+        { t: "13:30", n: "주문진 방파제", d: "파도와 등대가 같이 담기는 자리" },
+        { t: "16:30", n: "강문해변 포토존", d: "해 질 녘 하늘 색이 제일 예쁜 때" }
+      ],
+      night: [
+        { t: "19:00", n: "안목해변 야경", d: "카페 창가에서 바다 야경" },
+        { t: "21:00", n: "강릉 단오장 막걸리", d: "파전에 막걸리로 마무리" }
+      ]
+    },
+    gyeongju: {
+      food: [
+        { t: "11:30", n: "황리단길 한옥 브런치", d: "십원빵·찰보리빵 디저트까지" },
+        { t: "15:00", n: "황남동 로스터리", d: "기와 뷰 테라스 카페" },
+        { t: "19:00", n: "교동 쌈밥", d: "한정식 스타일 저녁" }
+      ],
+      photo: [
+        { t: "10:30", n: "대릉원 천마총", d: "능선과 소나무 숲 포토존" },
+        { t: "15:30", n: "첨성대", d: "교촌마을까지 이어지는 산책 코스" },
+        { t: "18:30", n: "동궁과 월지", d: "경주 필수 야경, 반영이 예술" }
+      ],
+      night: [
+        { t: "19:30", n: "동궁과 월지 야경", d: "해 진 뒤 조명 켜진 연못" },
+        { t: "21:00", n: "황리단길 야식", d: "영업 늦게까지 하는 포차" }
+      ]
+    }
+  };
+
+  /* 프리셋을 고르면 30초 코스의 기본 도시를 이 id로 맞춘다. */
+  var PRESET_CITY = {
+    japan: "tokyo",
+    usa: "newyork",
+    europe: "paris",
+    taiwan: "taipei",
+    thailand: "bangkok",
+    vietnam: "danang",
+    korea: "seoul"
+  };
+
+  function cityById(id) {
+    for (var i = 0; i < COURSE_CITIES.length; i += 1) {
+      if (COURSE_CITIES[i].id === id) return COURSE_CITIES[i];
+    }
+    return null;
+  }
+
+  function courseStops(cityId, styleId) {
+    var city = COURSES[cityId];
+    var stops = city && city[styleId];
+    return Array.isArray(stops) ? stops : [];
+  }
+
+  /** 여행지 프리셋에 맞는 기본 코스 도시 (없으면 그 프리셋의 첫 도시). */
+  function presetCity(presetId) {
+    var wanted = PRESET_CITY[presetId];
+    var city = cityById(wanted);
+    if (city && city.preset === presetId) return city.id;
+    for (var i = 0; i < COURSE_CITIES.length; i += 1) {
+      if (COURSE_CITIES[i].preset === presetId) return COURSE_CITIES[i].id;
+    }
+    return "";
+  }
+
+  /** 코스 화면의 도시 묶음 — 1/N 정산의 여행지 프리셋 순서를 그대로 따른다. */
+  function courseGroups() {
+    var groups = [];
+    PRESETS.forEach(function (preset) {
+      var cities = COURSE_CITIES.filter(function (city) {
+        return city.preset === preset.id;
+      });
+      if (cities.length) groups.push({ preset: preset, cities: cities });
+    });
+    return groups;
+  }
+
   /* 숫자 하나만 남는 모양. 지수(1e5)·글자 섞인 값은 여기서 걸러 낸다. */
   var NUMBER_SHAPE = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
   var DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -180,6 +589,158 @@
 
   function isPreset(id) {
     return !!presetById(id);
+  }
+
+  /* ---------------- 출발 전 필수 체크 ---------------- */
+  var CHECK_MAX_LEN = 40;
+  var MAX_CUSTOM_CHECKS = 20;
+
+  /* 기본으로 들어 있는 점검 항목. 사용자가 직접 넣은 항목은 여행 장부(trip.customChecks)에 따로 저장한다. */
+  var DEFAULT_CHECKS = [
+    { key: "passport", label: "여권 유효기간 6개월 이상 확인" },
+    { key: "battery", label: "보조배터리·라이터는 기내 가방에" },
+    { key: "liquid", label: "액체류 100ml 이하, 1L 지퍼백에" },
+    { key: "esim", label: "eSIM·로밍 준비, 트래블카드 환전" },
+    { key: "offline", label: "항공권·숙소 바우처 오프라인 저장" },
+    { key: "entry", label: "입국신고 QR(Visit Japan Web 등) 미리 작성" }
+  ];
+
+  /** 같은 항목인지 비교할 때 쓰는 열쇠 — 앞뒤 공백·연속 공백·대소문자를 가린다. */
+  function checkLabelKey(text) {
+    return typeof text === "string" ? text.trim().replace(/\s+/g, " ").toLowerCase() : "";
+  }
+
+  /**
+   * 사용자가 적은 체크 항목이 쓸 수 있는지 본다.
+   * existing에는 이미 직접 넣은 항목의 label 목록을 넘긴다(기본 항목과도 겹치면 거절).
+   */
+  function validateCheckLabel(text, existing) {
+    var value = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
+    if (!value) return { ok: false, error: "체크할 내용을 적어 주세요." };
+    if (value.length > CHECK_MAX_LEN) {
+      return { ok: false, error: "체크 항목은 " + CHECK_MAX_LEN + "자까지 적을 수 있어요." };
+    }
+    var key = checkLabelKey(value);
+    var labels = DEFAULT_CHECKS.map(function (item) {
+      return item.label;
+    });
+    if (Array.isArray(existing)) labels = labels.concat(existing);
+    for (var i = 0; i < labels.length; i += 1) {
+      if (typeof labels[i] === "string" && checkLabelKey(labels[i]) === key) {
+        return { ok: false, error: "이미 체크 목록에 있는 항목이에요." };
+      }
+    }
+    return { ok: true, value: value };
+  }
+
+  /** 저장된 직접 추가 항목을 안전한 모양으로 정리한다. (빈 값·초장문·중복은 버린다) */
+  function normalizeCustomChecks(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    var seenLabels = Object.create(null);
+    var seenIds = Object.create(null);
+    DEFAULT_CHECKS.forEach(function (item) {
+      seenLabels[checkLabelKey(item.label)] = true;
+    });
+    list.forEach(function (raw) {
+      if (out.length >= MAX_CUSTOM_CHECKS) return;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      var label = typeof raw.label === "string" ? raw.label.trim().replace(/\s+/g, " ") : "";
+      if (!label || label.length > CHECK_MAX_LEN) return;
+      var key = checkLabelKey(label);
+      if (seenLabels[key]) return;
+      var id = typeof raw.id === "string" && /^c[a-z0-9-]{1,14}$/.test(raw.id) ? raw.id : "";
+      if (!id || seenIds[id]) {
+        var base = "c" + (out.length + 1).toString(36);
+        id = base;
+        var n = 2;
+        while (seenIds[id]) {
+          id = base + "-" + n;
+          n += 1;
+        }
+      }
+      seenLabels[key] = true;
+      seenIds[id] = true;
+      out.push({ id: id, label: label });
+    });
+    return out;
+  }
+
+  /** 직접 추가 항목에 쓸 id — 같은 목록에 이미 있으면 뒤에 번호를 붙인다. */
+  function makeCustomCheckId(existing, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var seed =
+      typeof opts.seed === "string" && opts.seed
+        ? opts.seed
+        : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    var base = ("c" + seed.replace(/[^a-z0-9]/gi, "").toLowerCase()).slice(0, 12);
+    if (base.length < 2) base = "c" + Date.now().toString(36).slice(-6);
+    var taken = Object.create(null);
+    (Array.isArray(existing) ? existing : []).forEach(function (item) {
+      if (item && typeof item.id === "string") taken[item.id] = true;
+    });
+    var id = base;
+    var n = 2;
+    while (taken[id]) {
+      id = base + "-" + n;
+      n += 1;
+    }
+    return id;
+  }
+
+  /** 체크 항목을 하나 더한다. { ok, item, list, error } */
+  function addCustomCheck(list, text, options) {
+    var current = normalizeCustomChecks(list);
+    if (current.length >= MAX_CUSTOM_CHECKS) {
+      return { ok: false, error: "직접 추가는 " + MAX_CUSTOM_CHECKS + "개까지 할 수 있어요.", list: current, item: null };
+    }
+    var labels = current.map(function (item) {
+      return item.label;
+    });
+    var check = validateCheckLabel(text, labels);
+    if (!check.ok) return { ok: false, error: check.error, list: current, item: null };
+    var item = { id: makeCustomCheckId(current, options), label: check.value };
+    return { ok: true, item: item, list: current.concat([item]), error: "" };
+  }
+
+  /** 체크 항목을 지운다. { list, item, index } — 되돌릴 때 index를 쓴다. */
+  function removeCustomCheck(list, id) {
+    var current = normalizeCustomChecks(list);
+    for (var i = 0; i < current.length; i += 1) {
+      if (current[i].id === id) {
+        return {
+          list: current.slice(0, i).concat(current.slice(i + 1)),
+          item: current[i],
+          index: i
+        };
+      }
+    }
+    return { list: current, item: null, index: -1 };
+  }
+
+  /** 지운 항목을 원래 자리에 되돌린다. 이미 같은 항목이 있으면 그대로 둔다. */
+  function restoreCustomCheck(list, item, index) {
+    var current = normalizeCustomChecks(list);
+    if (!item || typeof item !== "object") return current;
+    var label = typeof item.label === "string" ? item.label.trim().replace(/\s+/g, " ") : "";
+    if (!label) return current;
+    if (current.length >= MAX_CUSTOM_CHECKS) return current;
+    var normalized = normalizeCustomChecks([{ id: item.id, label: label }]);
+    if (!normalized.length) return current;
+    var restored = normalized[0];
+    var taken = Object.create(null);
+    for (var i = 0; i < current.length; i += 1) {
+      if (current[i].id === restored.id) taken[current[i].id] = true;
+      if (checkLabelKey(current[i].label) === checkLabelKey(restored.label)) return current;
+    }
+    if (taken[restored.id]) restored = { id: makeCustomCheckId(current, { seed: restored.id }), label: restored.label };
+    var at = typeof index === "number" && index >= 0 && index <= current.length ? Math.floor(index) : current.length;
+    return current.slice(0, at).concat([restored]).concat(current.slice(at));
+  }
+
+  /** 체크 표시를 저장할 때 쓰는 열쇠 (기본 항목 key와 겹치지 않는다). */
+  function customCheckKey(id) {
+    return "custom:" + id;
   }
 
   /** "2026-12-13" 모양만 받는다. 달력에 없는 날짜(2026-02-31)는 버린다. */
@@ -1004,6 +1565,14 @@
     };
   }
 
+  /** 면세 구매액(달러)의 원화 환산 — 1/N 정산의 USD 환율을 따른다. */
+  function dutyKrw(spentUsd, usdRate) {
+    var rate = toNumber(usdRate) > 0 ? toNumber(usdRate) : DEFAULT_RATES.USD;
+    var spent = toNumber(spentUsd);
+    if (spent < 0) spent = 0;
+    return Math.round(spent * rate);
+  }
+
   /* ---------------- 여행 장부(트립) ---------------- */
 
   /** 체크 표시용 참/거짓 지도만 남긴다. */
@@ -1060,10 +1629,12 @@
       dutyLimit: DUTY_LIMIT_USD,
       course: {
         city: typeof course.city === "string" ? course.city : "",
-        style: typeof course.style === "string" ? course.style : ""
+        style: typeof course.style === "string" ? course.style : "",
+        cityPicked: course.cityPicked === true
       },
       stops: normalizeFlagMap(legacy.stops),
       checks: normalizeFlagMap(legacy.checks),
+      customChecks: normalizeCustomChecks(legacy.customChecks),
       settled: normalizeSettled(legacy.settled)
     };
   }
@@ -1128,6 +1699,24 @@
     DEFAULT_MEMBERS: DEFAULT_MEMBERS,
     CATEGORIES: CATEGORIES,
     PRESETS: PRESETS,
+    COURSE_STYLES: COURSE_STYLES,
+    COURSE_CITIES: COURSE_CITIES,
+    COURSES: COURSES,
+    PRESET_CITY: PRESET_CITY,
+    cityById: cityById,
+    courseStops: courseStops,
+    presetCity: presetCity,
+    courseGroups: courseGroups,
+    CHECK_MAX_LEN: CHECK_MAX_LEN,
+    MAX_CUSTOM_CHECKS: MAX_CUSTOM_CHECKS,
+    DEFAULT_CHECKS: DEFAULT_CHECKS,
+    validateCheckLabel: validateCheckLabel,
+    normalizeCustomChecks: normalizeCustomChecks,
+    makeCustomCheckId: makeCustomCheckId,
+    addCustomCheck: addCustomCheck,
+    removeCustomCheck: removeCustomCheck,
+    restoreCustomCheck: restoreCustomCheck,
+    customCheckKey: customCheckKey,
     toNumber: toNumber,
     isPlainNumber: isPlainNumber,
     ratesFromInputs: ratesFromInputs,
@@ -1172,6 +1761,7 @@
     parseBackup: parseBackup,
     rateLine: rateLine,
     dutyStatus: dutyStatus,
+    dutyKrw: dutyKrw,
     normalizeFlagMap: normalizeFlagMap,
     normalizeSettled: normalizeSettled,
     makeTrip: makeTrip,

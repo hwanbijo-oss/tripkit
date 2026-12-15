@@ -198,7 +198,8 @@
     settled: {},
     stops: {},
     checks: {},
-    course: { city: "", style: "" },
+    customChecks: [],
+    course: { city: "", style: "", cityPicked: false },
     duty: 0,
     dutyLimit: Calc.DUTY_LIMIT_USD,
     preset: "",
@@ -215,6 +216,7 @@
     state.settled = trip.settled;
     state.stops = trip.stops;
     state.checks = trip.checks;
+    state.customChecks = trip.customChecks;
     state.course = trip.course;
     state.duty = trip.duty;
     state.dutyLimit = trip.dutyLimit;
@@ -231,6 +233,7 @@
     trip.settled = state.settled;
     trip.stops = state.stops;
     trip.checks = state.checks;
+    trip.customChecks = state.customChecks;
     trip.course = state.course;
     trip.duty = state.duty;
     trip.dutyLimit = state.dutyLimit;
@@ -244,138 +247,10 @@
     pushTrip();
   }
 
-  /* ---------------- 코스 데이터 ---------------- */
-  var CITIES = [
-    { id: "matsuyama", name: "마쓰야마", flag: "🇯🇵", span: "당일", note: "도고 온천 · 도미밥" },
-    { id: "takamatsu", name: "다카마쓰", flag: "🇯🇵", span: "1박 2일", note: "사누키 우동 · 세토내해" },
-    { id: "fukuoka", name: "후쿠오카", flag: "🇯🇵", span: "1박 2일", note: "야타이 · 라멘" },
-    { id: "osaka", name: "오사카", flag: "🇯🇵", span: "2박 3일", note: "도톤보리 · 쿠시카쓰" },
-    { id: "gangneung", name: "강릉", flag: "🌊", span: "당일", note: "바다 · 커피거리" },
-    { id: "gyeongju", name: "경주", flag: "🏛️", span: "1박 2일", note: "야경 · 한옥" },
-    { id: "busan", name: "부산", flag: "🌉", span: "1박 2일", note: "바다 · 시장" }
-  ];
-
-  var STYLES = [
-    { id: "food", name: "🍜 맛집·카페" },
-    { id: "photo", name: "📸 풍경·인생샷" },
-    { id: "night", name: "🌙 야경·한잔" }
-  ];
-
-  var COURSES = {
-    matsuyama: {
-      food: [
-        { t: "10:30", n: "도미밥 아키요시", d: "우와지마식 도미덮밥으로 첫 끼" },
-        { t: "13:00", n: "오카이도 상점가", d: "수도꼭지에서 나오는 귤주스 한 잔" },
-        { t: "16:30", n: "도고 온천 본관", d: "온천욕 뒤 봇짱 경단 간식" },
-        { t: "19:30", n: "로바다야키 야키토리", d: "시내 이자카야에서 마무리" }
-      ],
-      photo: [
-        { t: "10:00", n: "마쓰야마 성", d: "리프트 타고 성곽에서 시내 전망" },
-        { t: "13:30", n: "반스이소", d: "봇짱 열차와 바다가 같이 담기는 곳" },
-        { t: "16:30", n: "시모나다역", d: "바로 옆이 바다인 무인역 노을" }
-      ],
-      night: [
-        { t: "18:00", n: "도고 온천 상점가", d: "유카타 입고 골목 산책" },
-        { t: "20:00", n: "마쓰야마 시내 이자카야", d: "현지 사케와 안키모 한 접시" }
-      ]
-    },
-    takamatsu: {
-      food: [
-        { t: "10:00", n: "바카이치다이", d: "버터 가마타마 사누키 우동" },
-        { t: "13:30", n: "기타하마 앨리", d: "항구 창고 개조 카페에서 디저트" },
-        { t: "18:30", n: "이치카쿠", d: "다카마쓰 명물 뼈붙은 닭구이" }
-      ],
-      photo: [
-        { t: "09:30", n: "리쓰린 공원", d: "세토내해 배경 일본 정원과 말차" },
-        { t: "13:00", n: "메기지마", d: "페리 20분, 세토내해 바다 산책" },
-        { t: "17:30", n: "선포트 다카마쓰", d: "붉은 유리 등대와 야경" }
-      ],
-      night: [
-        { t: "19:00", n: "기타하마 앨리", d: "골목마다 작은 술집이 이어지는 곳" },
-        { t: "21:00", n: "다카마쓰 야키토리 골목", d: "현지인 가득한 닭구이 골목" }
-      ]
-    },
-    fukuoka: {
-      food: [
-        { t: "11:00", n: "하카타 이치란 본점", d: "돈코츠 라멘 한 그릇으로 시작" },
-        { t: "14:30", n: "야나기바시 멘타이코", d: "명란 먹거리 골목 구경" },
-        { t: "19:00", n: "나카스 야타이", d: "강변 포장마차에서 하카타 야키토리" }
-      ],
-      photo: [
-        { t: "10:00", n: "오호리 공원", d: "호수 둘레 산책과 보트" },
-        { t: "14:00", n: "모모치 해변", d: "후쿠오카 타워가 한 컷에" },
-        { t: "17:30", n: "후쿠오카 타워", d: "해 질 녘 바다 전망대" }
-      ],
-      night: [
-        { t: "19:30", n: "나카스 야타이 거리", d: "포장마차 10여 곳 중 골라 앉기" },
-        { t: "22:00", n: "텐진 이자카야", d: "2차로 가볍게 한잔" }
-      ]
-    },
-    osaka: {
-      food: [
-        { t: "11:30", n: "신세카이 쿠시카쓰", d: "소스 두 번 찍기 금지, 그 맛" },
-        { t: "14:00", n: "구로몬 시장", d: "참치·우니·타코야키 먹거리" },
-        { t: "19:00", n: "도톤보리", d: "타코야키와 오코노미야키" }
-      ],
-      photo: [
-        { t: "10:00", n: "오사카성", d: "성 앞 광장과 해자 산책" },
-        { t: "14:00", n: "우메다 공중정원", d: "건물 사이로 열린 하늘 전망" },
-        { t: "17:00", n: "아베노 하루카스", d: "해 질 녘 300m 전망대" }
-      ],
-      night: [
-        { t: "19:00", n: "도톤보리 글리코상", d: "오사카 야경의 기본 인증샷" },
-        { t: "21:30", n: "우라난바 골목", d: "관광객 적은 술집 골목" }
-      ]
-    },
-    gangneung: {
-      food: [
-        { t: "10:30", n: "초당 순두부", d: "웨이팅 적은 오전에 짬뽕순두부" },
-        { t: "14:00", n: "안목해변 커피거리", d: "바다 보며 드립커피 한 잔" },
-        { t: "17:30", n: "강릉 중앙시장", d: "닭강정·배니·어묵고로케" }
-      ],
-      photo: [
-        { t: "10:00", n: "경포호", d: "소나무 숲길 자전거 산책" },
-        { t: "13:30", n: "주문진 방파제", d: "파도와 등대가 같이 담기는 자리" },
-        { t: "16:30", n: "강문해변 포토존", d: "해 질 녘 하늘 색이 제일 예쁜 때" }
-      ],
-      night: [
-        { t: "19:00", n: "안목해변 야경", d: "카페 창가에서 바다 야경" },
-        { t: "21:00", n: "강릉 단오장 막걸리", d: "파전에 막걸리로 마무리" }
-      ]
-    },
-    gyeongju: {
-      food: [
-        { t: "11:30", n: "황리단길 한옥 브런치", d: "십원빵·찰보리빵 디저트까지" },
-        { t: "15:00", n: "황남동 로스터리", d: "기와 뷰 테라스 카페" },
-        { t: "19:00", n: "교동 쌈밥", d: "한정식 스타일 저녁" }
-      ],
-      photo: [
-        { t: "10:30", n: "대릉원 천마총", d: "능선과 소나무 숲 포토존" },
-        { t: "15:30", n: "첨성대", d: "교촌마을까지 이어지는 산책 코스" },
-        { t: "18:30", n: "동궁과 월지", d: "경주 필수 야경, 반영이 예술" }
-      ],
-      night: [
-        { t: "19:30", n: "동궁과 월지 야경", d: "해 진 뒤 조명 켜진 연못" },
-        { t: "21:00", n: "황리단길 야식", d: "영업 늦게까지 하는 포차" }
-      ]
-    },
-    busan: {
-      food: [
-        { t: "11:00", n: "해운대 밀면", d: "시원한 밀면으로 시작" },
-        { t: "14:00", n: "부평깡통시장", d: "씨앗호떡·어묵·튀김 투어" },
-        { t: "18:30", n: "광안리 회센터", d: "회 한 접시에 소주 한잔" }
-      ],
-      photo: [
-        { t: "10:00", n: "감천문화마을", d: "알록달록 골목 오르막 뷰" },
-        { t: "13:30", n: "흰여울문화마을", d: "절벽 아래 바다 산책로" },
-        { t: "17:30", n: "광안대교", d: "광안리에서 보는 다리 야경" }
-      ],
-      night: [
-        { t: "19:00", n: "광안리 해변 포차", d: "다리 뷰로 한잔" },
-        { t: "21:30", n: "서면 술집골목", d: "2차로 부산 로컬 술집" }
-      ]
-    }
-  };
+  /* ---------------- 코스 데이터 (calc.js와 같은 자료를 쓴다) ---------------- */
+  var CITIES = Calc.COURSE_CITIES;
+  var COURSES = Calc.COURSES;
+  var STYLES = Calc.COURSE_STYLES;
 
   var AIRLINES = [
     { id: "jeju", name: "제주항공", carry: "10kg (1개 + 소형 1개)", check: "15kg (특가 운임 제외)", size: "55×40×20cm", tip: "보조배터리는 기내만" },
@@ -385,14 +260,7 @@
     { id: "oz", name: "아시아나", carry: "10kg (1개 + 소형 1개)", check: "23kg 1개 기본", size: "55×40×20cm", tip: "마일리지 승급 시 추가" }
   ];
 
-  var CHECKS = [
-    { key: "passport", label: "여권 유효기간 6개월 이상 확인" },
-    { key: "battery", label: "보조배터리·라이터는 기내 가방에" },
-    { key: "liquid", label: "액체류 100ml 이하, 1L 지퍼백에" },
-    { key: "esim", label: "eSIM·로밍 준비, 트래블카드 환전" },
-    { key: "offline", label: "항공권·숙소 바우처 오프라인 저장" },
-    { key: "entry", label: "입국신고 QR(Visit Japan Web 등) 미리 작성" }
-  ];
+  var CHECKS = Calc.DEFAULT_CHECKS;
 
   /* ---------------- 탭 ---------------- */
   var PANELS = ["split", "course", "bag"];
@@ -584,14 +452,32 @@
     }
     state.preset = preset.id;
     state.dutyLimit = preset.dutyLimit > 0 ? preset.dutyLimit : Calc.DUTY_LIMIT_USD;
+
+    /* 30초 코스도 같은 여행지로 맞춘다. 코스 도시를 직접 고른 적이 있으면 건드리지 않는다. */
+    var courseNote = "";
+    var targetCity = Calc.cityById(Calc.presetCity(preset.id));
+    if (targetCity) {
+      if (!state.course.cityPicked) {
+        if (state.course.city !== targetCity.id) courseNote = " · 30초 코스는 " + targetCity.name;
+        state.course.city = targetCity.id;
+      } else {
+        var pickedCity = Calc.cityById(state.course.city);
+        if (!pickedCity || pickedCity.preset !== preset.id) {
+          courseNote = " · 코스 도시는 " + (pickedCity ? pickedCity.name : "직접 고른 도시") + " 그대로";
+        }
+      }
+    }
+
     saveLedger();
     renderPresets();
     renderRates();
     renderSettlement();
     renderDuty();
+    renderCourseChips();
+    renderCourse();
     resetExpenseForm();
     if (Calc.isCurrency(preset.currency)) $("expenseCurrency").value = preset.currency;
-    toast(preset.name + " 세팅을 적용했어요" + (keptLive ? " · 실시간 환율은 그대로" : ""));
+    toast(preset.name + " 세팅을 적용했어요" + (keptLive ? " · 실시간 환율은 그대로" : "") + courseNote);
   }
 
   function setupPresets() {
@@ -1699,16 +1585,22 @@
   /* ---------------- 코스 ---------------- */
   function normalizeTripUI() {
     if (!state.members.length) state.members = DEFAULT_MEMBERS.slice();
-    if (!state.course || typeof state.course !== "object") state.course = { city: "", style: "" };
-    var city = state.course.city;
-    if (!COURSES[city]) state.course.city = "matsuyama";
-    if (!STYLES.some(function (s) {
-      return s.id === state.course.style;
-    })) {
+    if (!state.course || typeof state.course !== "object") state.course = { city: "", style: "", cityPicked: false };
+    if (typeof state.course.cityPicked !== "boolean") state.course.cityPicked = false;
+    if (!Calc.isPreset(state.preset)) state.preset = "";
+    if (!Calc.cityById(state.course.city)) {
+      state.course.city = Calc.presetCity(state.preset) || "matsuyama";
+    }
+    if (
+      !STYLES.some(function (s) {
+        return s.id === state.course.style;
+      })
+    ) {
       state.course.style = "food";
     }
-    if (!Calc.isPreset(state.preset)) state.preset = "";
     if (!(state.dutyLimit > 0)) state.dutyLimit = Calc.DUTY_LIMIT_USD;
+    state.checks = state.checks && typeof state.checks === "object" ? state.checks : {};
+    state.customChecks = Calc.normalizeCustomChecks(state.customChecks);
     state.rates = Calc.sanitizeRates(state.rates);
   }
 
@@ -1716,21 +1608,68 @@
     return city + "|" + style + "|" + index;
   }
 
+  /* 여행지 프리셋과 코스 도시가 다른 지역이면 한 번에 맞출 수 있게 안내한다. */
+  function renderCoursePresetNote() {
+    var note = $("coursePresetNote");
+    if (!note) return;
+    var preset = Calc.presetById(state.preset);
+    var city = Calc.cityById(state.course.city);
+    if (!preset || !city || city.preset === preset.id) {
+      note.hidden = true;
+      return;
+    }
+    var targetCity = Calc.cityById(Calc.presetCity(preset.id));
+    if (!targetCity) {
+      note.hidden = true;
+      return;
+    }
+    $("coursePresetText").textContent = "여행지 프리셋은 " + preset.name + "인데 코스는 " + city.name + "이에요.";
+    var btn = $("coursePresetBtn");
+    btn.hidden = false;
+    btn.textContent = targetCity.name + "로 맞추기";
+    btn.onclick = function () {
+      state.course.city = targetCity.id;
+      state.course.cityPicked = true;
+      saveLedger();
+      renderCourseChips();
+      renderCourse();
+      toast("코스 도시를 " + targetCity.name + "로 맞췄어요");
+    };
+    note.hidden = false;
+  }
+
   function renderCourseChips() {
     var cityBox = $("cityChips");
     cityBox.textContent = "";
-    CITIES.forEach(function (city) {
-      var btn = el("button", "chip", city.flag + " " + city.name);
-      btn.type = "button";
-      btn.setAttribute("aria-pressed", city.id === state.course.city ? "true" : "false");
-      btn.classList.toggle("active", city.id === state.course.city);
-      btn.addEventListener("click", function () {
-        state.course.city = city.id;
-        saveLedger();
-        renderCourseChips();
-        renderCourse();
+
+    /* 프리셋 순서를 따르되, 지금 고른 여행지 묶음을 맨 앞에 보여 준다. */
+    var groups = Calc.courseGroups();
+    groups.sort(function (a, b) {
+      var ap = a.preset.id === state.preset ? 0 : 1;
+      var bp = b.preset.id === state.preset ? 0 : 1;
+      return ap - bp;
+    });
+
+    groups.forEach(function (group) {
+      var wrap = el("div", "city-group" + (group.preset.id === state.preset ? " city-group-on" : ""));
+      wrap.appendChild(el("span", "city-group-label", group.preset.name));
+      var row = el("div", "chips");
+      group.cities.forEach(function (city) {
+        var btn = el("button", "chip", city.flag + " " + city.name);
+        btn.type = "button";
+        btn.setAttribute("aria-pressed", city.id === state.course.city ? "true" : "false");
+        btn.classList.toggle("active", city.id === state.course.city);
+        btn.addEventListener("click", function () {
+          state.course.city = city.id;
+          state.course.cityPicked = true;
+          saveLedger();
+          renderCourseChips();
+          renderCourse();
+        });
+        row.appendChild(btn);
       });
-      cityBox.appendChild(btn);
+      wrap.appendChild(row);
+      cityBox.appendChild(wrap);
     });
 
     var styleBox = $("styleChips");
@@ -1748,13 +1687,13 @@
       });
       styleBox.appendChild(btn);
     });
+
+    renderCoursePresetNote();
   }
 
   function renderCourse() {
-    var city = CITIES.filter(function (c) {
-      return c.id === state.course.city;
-    })[0] || CITIES[0];
-    var stops = (COURSES[city.id] && COURSES[city.id][state.course.style]) || [];
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var stops = Calc.courseStops(city.id, state.course.style);
     var doneMap = state.stops || {};
     if (!doneMap || typeof doneMap !== "object") doneMap = {};
 
@@ -1860,6 +1799,10 @@
     box.className = "duty-status " + status.level;
     box.textContent = "";
 
+    /* 원화 환산은 1/N 정산의 USD 환율 설정값을 그대로 따른다. */
+    var usdRate = Calc.toNumber(state.rates.USD) > 0 ? Calc.toNumber(state.rates.USD) : Calc.DEFAULT_RATES.USD;
+    var won = Calc.dutyKrw(status.spent, usdRate);
+
     var main =
       status.over > 0
         ? Calc.formatMoney(status.over, "USD") + " 초과"
@@ -1870,7 +1813,7 @@
         "span",
         "duty-sub",
         "한도 " + Calc.formatMoney(status.limit, "USD") + " · 구매 " + Calc.formatMoney(status.spent, "USD") +
-          " ≈ " + Calc.formatWon(status.spent * state.rates.USD)
+          " ≈ " + Calc.formatWon(won) + " ($1=" + Calc.formatInt(usdRate) + "원)"
       )
     );
     if (status.over > 0) {
@@ -1911,42 +1854,125 @@
   }
 
   /* ---------------- 체크리스트 ---------------- */
+  function checkRow(doneMap, key, label, itemKey, onToggle) {
+    var isDone = doneMap[key] === true;
+    var btn = el("button", "check-item" + (isDone ? " done" : ""));
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", isDone ? "true" : "false");
+    btn.appendChild(el("span", "check-dot", "✓"));
+    btn.appendChild(el("span", "check-label", label));
+    btn.addEventListener("click", function () {
+      if (!tapAllowed("check:" + itemKey)) return;
+      onToggle();
+    });
+    return { node: btn, done: isDone };
+  }
+
   function renderChecks() {
     var doneMap = state.checks || {};
     if (!doneMap || typeof doneMap !== "object") doneMap = {};
+    if (!Array.isArray(state.customChecks)) state.customChecks = Calc.normalizeCustomChecks(state.customChecks);
     var list = $("checkList");
     list.textContent = "";
     var done = 0;
 
     CHECKS.forEach(function (item) {
-      var isDone = doneMap[item.key] === true;
-      if (isDone) done += 1;
-      var li = document.createElement("li");
-      var btn = el("button", "check-item" + (isDone ? " done" : ""));
-      btn.type = "button";
-      btn.setAttribute("aria-pressed", isDone ? "true" : "false");
-      btn.appendChild(el("span", "check-dot", "✓"));
-      btn.appendChild(el("span", "check-label", item.label));
-      btn.addEventListener("click", function () {
-        if (!tapAllowed("check:" + item.key)) return;
+      var row = checkRow(doneMap, item.key, item.label, item.key, function () {
         if (state.checks[item.key] === true) delete state.checks[item.key];
         else state.checks[item.key] = true;
         saveLedger();
         renderChecks();
       });
-      li.appendChild(btn);
+      if (row.done) done += 1;
+      var li = document.createElement("li");
+      li.className = "check-row";
+      li.appendChild(row.node);
       list.appendChild(li);
     });
 
-    $("checkProgress").textContent = done + " / " + CHECKS.length;
+    /* 직접 추가한 항목 — ✕로 지우고 바로 되돌릴 수 있다. */
+    state.customChecks.forEach(function (item) {
+      var key = Calc.customCheckKey(item.id);
+      var row = checkRow(doneMap, key, item.label, "custom:" + item.id, function () {
+        if (state.checks[key] === true) delete state.checks[key];
+        else state.checks[key] = true;
+        saveLedger();
+        renderChecks();
+      });
+      if (row.done) done += 1;
+      var li = document.createElement("li");
+      li.className = "check-row check-row-custom";
+      li.appendChild(row.node);
+
+      var del = el("button", "check-del", "✕");
+      del.type = "button";
+      del.setAttribute("aria-label", item.label + " 항목 삭제");
+      del.addEventListener("click", function () {
+        if (!tapAllowed("checkdel:" + item.id)) return;
+        deleteCustomCheck(item.id);
+      });
+      li.appendChild(del);
+      list.appendChild(li);
+    });
+
+    $("checkProgress").textContent = done + " / " + (CHECKS.length + state.customChecks.length);
+  }
+
+  function deleteCustomCheck(id) {
+    var result = Calc.removeCustomCheck(state.customChecks, id);
+    if (!result.item) return;
+    var key = Calc.customCheckKey(id);
+    var wasChecked = state.checks[key] === true;
+    var tripId = currentTrip().id;
+    var item = result.item;
+    var index = result.index;
+    state.customChecks = result.list;
+    delete state.checks[key];
+    saveLedger();
+    renderChecks();
+    toast("‘" + item.label + "’ 항목을 지웠어요", {
+      actionLabel: "되돌리기",
+      duration: 6000,
+      action: function () {
+        if (currentTrip().id !== tripId) return;
+        state.customChecks = Calc.restoreCustomCheck(state.customChecks, item, index);
+        if (wasChecked) state.checks[key] = true;
+        saveLedger();
+        renderChecks();
+        toast("항목을 되돌렸어요");
+      }
+    });
+  }
+
+  function addCheckFromInput() {
+    var input = $("checkInput");
+    if (!input) return;
+    var result = Calc.addCustomCheck(state.customChecks, input.value);
+    if (!result.ok) {
+      flagField(input, result.error);
+      return;
+    }
+    state.customChecks = result.list;
+    input.value = "";
+    saveLedger();
+    renderChecks();
+    toast("체크 항목을 추가했어요");
   }
 
   function setupChecks() {
+    var form = $("checkForm");
+    if (form) {
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        addCheckFromInput();
+      });
+    }
     $("checkReset").addEventListener("click", function () {
+      var had = Object.keys(state.checks || {}).length > 0;
       state.checks = {};
       saveLedger();
       renderChecks();
-      toast("체크를 초기화했어요.");
+      toast(had ? "체크 표시를 초기화했어요. 직접 넣은 항목은 그대로예요." : "아직 체크한 항목이 없어요.");
     });
   }
 

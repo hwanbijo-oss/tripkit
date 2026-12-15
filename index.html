@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>트립킷 TripKit · 여행 올인원</title>
-<meta name="description" content="여행 올인원 웹앱 — 여행별 1/N 정산, 지출 날짜·카테고리·참여자, 실시간 환율, 엑셀(CSV) 내려받기·장부 백업, 여행지 프리셋, 30초 코스, 수하물·면세 한도까지 한 화면에서.">
+<meta name="description" content="여행 올인원 웹앱 — 여행별 1/N 정산, 지출 날짜·카테고리·참여자, 실시간 환율, 엑셀(CSV) 내려받기·장부 백업, 여행지 프리셋, 국내외 20개 도시 30초 코스, 수하물·면세 한도, 직접 추가하는 출발 전 체크리스트까지 한 화면에서.">
 <meta name="theme-color" content="#0c4a6e">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png">
-<link rel="stylesheet" href="./styles.css?v=7">
+<link rel="stylesheet" href="./styles.css?v=8">
 </head>
 <body>
 <div class="app">
@@ -165,7 +165,11 @@
           <span class="pill" id="courseSpan">당일</span>
         </div>
         <p class="label" id="cityLabel">어디로 가시나요?</p>
-        <div class="chips" id="cityChips" role="group" aria-labelledby="cityLabel"></div>
+        <div class="city-groups" id="cityChips" role="group" aria-labelledby="cityLabel"></div>
+        <p class="hint course-preset" id="coursePresetNote" hidden>
+          <span id="coursePresetText"></span>
+          <button class="btn ghost sm" id="coursePresetBtn" type="button" hidden>도시 맞추기</button>
+        </p>
         <p class="label" id="styleLabel">여행 스타일</p>
         <div class="chips" id="styleChips" role="group" aria-labelledby="styleLabel"></div>
         <div class="course-head">
@@ -210,6 +214,12 @@
           <span class="pill" id="checkProgress">0 / 0</span>
         </div>
         <ul class="check-list" id="checkList"></ul>
+        <form class="inline-form check-add" id="checkForm" autocomplete="off" novalidate>
+          <label class="sr-only" for="checkInput">체크 항목 직접 추가</label>
+          <input class="input" id="checkInput" type="text" maxlength="40" placeholder="직접 추가 (예: 우산 챙기기)" enterkeyhint="done">
+          <button class="btn ghost" type="submit">추가</button>
+        </form>
+        <p class="hint">직접 넣은 항목은 이 여행에만 저장되고, ✕를 누르면 되돌릴 수 있어요.</p>
         <button class="btn ghost" id="checkReset" type="button">체크 초기화</button>
       </div>
 
@@ -235,7 +245,7 @@
   </div>
 </div>
 
-<script src="./calc.js?v=7" defer></script>
-<script src="./app.js?v=7" defer></script>
+<script src="./calc.js?v=8" defer></script>
+<script src="./app.js?v=8" defer></script>
 </body>
 </html>

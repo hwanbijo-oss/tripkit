@@ -48,7 +48,7 @@
 [hidden] { display: none !important; }
 
 /* 두 번 두드려도 확대되지 않게 해 탭이 한 번만 들어가게 한다 */
-button, .nav-btn, .chip, .btn, .stop-toggle, .check-item, .stop-map { touch-action: manipulation; }
+button, .nav-btn, .chip, .btn, .stop-toggle, .check-item, .check-del, .stop-map { touch-action: manipulation; }
 
 html { -webkit-text-size-adjust: 100%; }
 
@@ -268,6 +268,20 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   white-space: nowrap;
 }
 .chip-x { font-size: 10px; opacity: 0.6; }
+.city-groups { margin-bottom: 9px; }
+.city-group { display: block; }
+.city-group + .city-group { margin-top: 6px; }
+.city-group-label {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
+}
+.city-group-on .city-group-label { color: var(--sky); }
+.city-group .chips { margin-bottom: 0; }
+.city-group .chip { font-size: 12px; padding: 6px 10px; }
 
 /* ---------- 정산 ---------- */
 .settle-box {
@@ -354,6 +368,18 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   margin-bottom: 6px;
 }
 .course-head .hint { margin-top: 0; }
+.course-preset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--sky-soft);
+  border-radius: 11px;
+  padding: 8px 10px;
+  margin: 0 0 10px;
+}
+.course-preset .btn.sm { padding: 5px 10px; font-size: 12px; }
 .progress {
   height: 6px;
   border-radius: 999px;
@@ -450,6 +476,21 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   margin-bottom: 7px;
   cursor: pointer;
 }
+.check-label { min-width: 0; overflow-wrap: anywhere; }
+.check-list { list-style: none; margin: 0; padding: 0; }
+.check-row { display: flex; gap: 6px; align-items: stretch; margin-bottom: 7px; }
+.check-row .check-item { margin-bottom: 0; flex: 1 1 auto; min-width: 0; }
+.check-del {
+  flex: 0 0 42px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.check-del:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+.check-add { margin-top: 2px; }
 .check-item:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
 .check-dot {
   width: 20px;
