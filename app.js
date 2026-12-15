@@ -249,7 +249,6 @@
 
   /* ---------------- 코스 데이터 (calc.js와 같은 자료를 쓴다) ---------------- */
   var CITIES = Calc.COURSE_CITIES;
-  var COURSES = Calc.COURSES;
   var STYLES = Calc.COURSE_STYLES;
 
   var AIRLINES = [
