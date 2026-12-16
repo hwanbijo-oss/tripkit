@@ -868,6 +868,43 @@
   }
 
   /* ---------------- 정산 렌더 ---------------- */
+  /* 분류별 합계 — 쓴 분류만 큰 금액 순으로, 막대와 비중으로 한눈에 보여 준다. */
+  function percentText(row) {
+    if (row.percent > 0) return row.percent + "%";
+    return row.total > 0 ? "1%↓" : "0%";
+  }
+
+  function renderCategorySummary(settlement) {
+    var box = $("catSummary");
+    var list = $("catRows");
+    var bar = $("catBar");
+    if (!box || !list || !bar) return;
+    var sum = Calc.categoryTotals(settlement);
+    list.textContent = "";
+    bar.textContent = "";
+    if (!sum.rows.length) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    $("catTotal").textContent = "총 " + Calc.formatWon(sum.total) + " · " + sum.count + "건";
+
+    sum.rows.forEach(function (row) {
+      var seg = el("span", "cat-seg cat-" + row.id);
+      seg.style.width = row.percent + "%";
+      bar.appendChild(seg);
+
+      var li = document.createElement("li");
+      li.className = "cat-row";
+      li.setAttribute("data-cat", row.id);
+      li.appendChild(el("span", "cat-emoji", row.emoji));
+      li.appendChild(el("span", "cat-name", row.name));
+      li.appendChild(el("span", "cat-amt mono", Calc.formatWon(row.total)));
+      li.appendChild(el("span", "cat-pct", percentText(row)));
+      list.appendChild(li);
+    });
+  }
+
   function renderSettlement() {
     var s = Calc.buildSettlement(state.members, state.expenses, state.rates);
     state.settlement = s;
@@ -951,6 +988,7 @@
     }
 
     renderShareMode();
+    renderCategorySummary(s);
     renderExpenseList(s);
   }
 
@@ -1739,7 +1777,22 @@
     renderCoursePresetNote();
   }
 
-  /* 일정 한 줄을 고치는 입력 칸 (장소·시간·메모 + 저장/취소). */
+  /* 일차 고르는 칸 (Day 1~3). */
+  function makeDaySelect(selected) {
+    var select = document.createElement("select");
+    select.className = "select stop-edit-day";
+    select.setAttribute("aria-label", "일차");
+    for (var day = 1; day <= Calc.COURSE_DAYS; day += 1) {
+      var option = document.createElement("option");
+      option.value = String(day);
+      option.textContent = Calc.dayLabel(day);
+      select.appendChild(option);
+    }
+    select.value = String(Calc.normalizeDay(selected));
+    return select;
+  }
+
+  /* 일정 한 줄을 고치는 입력 칸 (일차·시간·장소·메모 + 저장/취소). */
   function stopEditor(stop) {
     var li = document.createElement("li");
     li.className = "stop-item stop-editing";
@@ -1748,6 +1801,7 @@
     form.setAttribute("novalidate", "");
 
     var top = el("div", "stop-edit-row");
+    var day = makeDaySelect(stop.day);
     var time = document.createElement("input");
     time.type = "time";
     time.className = "input stop-edit-time";
@@ -1761,8 +1815,8 @@
     name.placeholder = "장소";
     name.setAttribute("aria-label", "장소");
     name.enterKeyHint = "next";
+    top.appendChild(day);
     top.appendChild(time);
-    top.appendChild(name);
 
     var desc = document.createElement("input");
     desc.type = "text";
@@ -1786,14 +1840,181 @@
     acts.appendChild(cancel);
 
     form.appendChild(top);
+    form.appendChild(name);
     form.appendChild(desc);
     form.appendChild(acts);
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      saveStopEdit(stop, name, { t: time.value, n: name.value, d: desc.value });
+      saveStopEdit(stop, name, { t: time.value, n: name.value, d: desc.value, day: day.value });
     });
 
     li.appendChild(form);
+    return li;
+  }
+
+  /* 일차 필터 칩 — 전체 + Day 1~3. 칩에 그 날 일정 개수를 함께 보여 준다. */
+  function renderDayChips(stops) {
+    var box = $("dayChips");
+    if (!box) return;
+    box.textContent = "";
+    var counts = Object.create(null);
+    stops.forEach(function (stop) {
+      var day = Calc.normalizeDay(stop.day);
+      counts[day] = (counts[day] || 0) + 1;
+    });
+
+    var all = el("button", "chip day-chip" + (state.course.day === 0 ? " active" : ""), "전체 " + stops.length);
+    all.type = "button";
+    all.setAttribute("aria-pressed", state.course.day === 0 ? "true" : "false");
+    all.addEventListener("click", function () {
+      setCourseDay(0);
+    });
+    box.appendChild(all);
+
+    for (var day = 1; day <= Calc.COURSE_DAYS; day += 1) {
+      (function (picked) {
+        var on = state.course.day === picked;
+        var chip = el("button", "chip day-chip" + (on ? " active" : ""), Calc.dayLabel(picked) + " · " + (counts[picked] || 0));
+        chip.type = "button";
+        chip.setAttribute("aria-pressed", on ? "true" : "false");
+        chip.setAttribute("aria-label", Calc.dayLabel(picked) + " 일정 " + (counts[picked] || 0) + "개 보기");
+        chip.addEventListener("click", function () {
+          setCourseDay(picked);
+        });
+        box.appendChild(chip);
+      })(day);
+    }
+  }
+
+  /** 일차 필터를 바꾼다 — 같은 일차를 다시 누르면 전체 보기로 돌아간다. */
+  function setCourseDay(day) {
+    var next = day === 0 ? 0 : Calc.normalizeDay(day);
+    if (next !== 0 && next === state.course.day) next = 0;
+    state.course.day = next;
+    editingStopKey = "";
+    saveLedger();
+    var select = $("stopDay");
+    if (select) select.value = String(next || 1);
+    renderCourse();
+    toast(next ? Calc.dayLabel(next) + " 일정만 보고 있어요" : "모든 일차를 보고 있어요");
+  }
+
+  /** 빈 일차에서 바로 일정을 적을 수 있게 추가 칸을 열고 그 일차로 맞춘다. */
+  function openStopAdd(day) {
+    var details = $("stopAdd");
+    var select = $("stopDay");
+    var nameInput = $("stopName");
+    if (select) select.value = String(Calc.normalizeDay(day));
+    if (details) details.open = true;
+    if (nameInput) {
+      if (nameInput.scrollIntoView) {
+        try {
+          nameInput.scrollIntoView({ block: "center", behavior: "smooth" });
+        } catch (e) {
+          nameInput.scrollIntoView();
+        }
+      }
+      nameInput.focus();
+    }
+  }
+
+  /* 추가 칸의 일차 고르기 — 옮길 selected가 없으면 지금 보고 있는 일차를 따른다. */
+  function renderDaySelect(selected) {
+    var select = $("stopDay");
+    if (!select) return;
+    var previous = selected !== undefined ? selected : select.value;
+    select.textContent = "";
+    for (var day = 1; day <= Calc.COURSE_DAYS; day += 1) {
+      var option = document.createElement("option");
+      option.value = String(day);
+      option.textContent = Calc.dayLabel(day);
+      select.appendChild(option);
+    }
+    select.value = String(Calc.normalizeDay(previous || state.course.day || 1));
+  }
+
+  /** 일정 한 줄 (방문 체크 · 지도 · 수정 · 삭제). */
+  function stopRow(stop, city) {
+    var doneMap = state.stops || {};
+    var key = stop.key;
+    var isDone = doneMap[key] === true;
+    var li = document.createElement("li");
+    li.className = "stop-item" + (isDone ? " stop-done" : "");
+
+    var toggle = el("button", "stop-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-pressed", isDone ? "true" : "false");
+    toggle.setAttribute("aria-label", stop.n + (isDone ? " 방문 완료, 누르면 해제" : " 방문 체크"));
+    toggle.appendChild(el("span", "stop-time", stop.t || "미정"));
+    var body = el("span", "stop-body");
+    body.appendChild(el("span", "stop-name", stop.n));
+    if (stop.d) body.appendChild(el("span", "stop-desc", stop.d));
+    if (stop.kind === "custom") body.appendChild(el("span", "stop-tag", "내 일정"));
+    toggle.appendChild(body);
+    toggle.addEventListener("click", function () {
+      if (!tapAllowed("stop:" + key)) return;
+      if (state.stops[key] === true) delete state.stops[key];
+      else state.stops[key] = true;
+      saveLedger();
+      renderCourse();
+    });
+    li.appendChild(toggle);
+
+    var edit = el("button", "stop-act", "✎");
+    edit.type = "button";
+    edit.setAttribute("aria-label", stop.n + " 일정 수정");
+    edit.addEventListener("click", function () {
+      editingStopKey = key;
+      renderCourse();
+    });
+    li.appendChild(edit);
+
+    var del = el("button", "stop-act stop-del", "✕");
+    del.type = "button";
+    del.setAttribute("aria-label", stop.n + " 일정 삭제");
+    del.addEventListener("click", function () {
+      if (!tapAllowed("stopdel:" + key)) return;
+      deleteStop(stop, city);
+    });
+    li.appendChild(del);
+
+    var map = el("a", "stop-map", "지도");
+    map.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city.name + " " + stop.n);
+    map.target = "_blank";
+    map.rel = "noopener noreferrer";
+    map.setAttribute("aria-label", stop.n + " 지도에서 열기");
+    li.appendChild(map);
+
+    return li;
+  }
+
+  /* 일차 묶음 머리글 — Day 2 · 3개 · 1 완료 */
+  function dayHeadRow(group) {
+    var li = document.createElement("li");
+    li.className = "day-head";
+    li.appendChild(el("span", "day-name", group.label));
+    var doneMap = state.stops || {};
+    var doneCount = group.stops.filter(function (stop) {
+      return doneMap[stop.key] === true;
+    }).length;
+    var meta = group.stops.length
+      ? group.stops.length + "개" + (doneCount ? " · " + doneCount + " 완료" : "")
+      : "아직 일정 없음";
+    li.appendChild(el("span", "day-meta", meta));
+    return li;
+  }
+
+  /* 일정이 없는 일차에 바로 추가할 수 있는 줄 */
+  function emptyDayRow(day) {
+    var li = document.createElement("li");
+    li.className = "day-empty";
+    li.appendChild(el("span", null, Calc.dayLabel(day) + "에 아직 일정이 없어요."));
+    var btn = el("button", "btn ghost sm", "＋ " + Calc.dayLabel(day) + " 일정 추가");
+    btn.type = "button";
+    btn.addEventListener("click", function () {
+      openStopAdd(day);
+    });
+    li.appendChild(btn);
     return li;
   }
 
@@ -1810,69 +2031,33 @@
 
     $("courseSpan").textContent = city.span;
     $("courseNote").textContent = city.flag + " " + city.name + " · " + city.note;
+    renderDayChips(stops);
+
+    var visible = state.course.day
+      ? stops.filter(function (stop) {
+          return Calc.normalizeDay(stop.day) === state.course.day;
+        })
+      : stops;
 
     var list = $("courseList");
     list.textContent = "";
     var done = 0;
-
     stops.forEach(function (stop) {
-      var key = stop.key;
-      var isDone = doneMap[key] === true;
-      if (isDone) done += 1;
+      if (doneMap[stop.key] === true) done += 1;
+    });
 
-      if (editingStopKey === key) {
-        list.appendChild(stopEditor(stop));
-        return;
-      }
-
-      var li = document.createElement("li");
-      li.className = "stop-item" + (isDone ? " stop-done" : "");
-
-      var toggle = el("button", "stop-toggle");
-      toggle.type = "button";
-      toggle.setAttribute("aria-pressed", isDone ? "true" : "false");
-      toggle.setAttribute("aria-label", stop.n + (isDone ? " 방문 완료, 누르면 해제" : " 방문 체크"));
-      toggle.appendChild(el("span", "stop-time", stop.t || "미정"));
-      var body = el("span", "stop-body");
-      body.appendChild(el("span", "stop-name", stop.n));
-      if (stop.d) body.appendChild(el("span", "stop-desc", stop.d));
-      if (stop.kind === "custom") body.appendChild(el("span", "stop-tag", "내 일정"));
-      toggle.appendChild(body);
-      toggle.addEventListener("click", function () {
-        if (!tapAllowed("stop:" + key)) return;
-        if (state.stops[key] === true) delete state.stops[key];
-        else state.stops[key] = true;
-        saveLedger();
-        renderCourse();
+    var groups = Calc.groupStopsByDay(visible);
+    /* 일차를 골랐는데 그 날이 비어 있으면, 바로 추가할 수 있게 빈 일차 줄을 남긴다. */
+    if (state.course.day && !groups.length) {
+      groups = [{ day: state.course.day, label: Calc.dayLabel(state.course.day), stops: [] }];
+    }
+    groups.forEach(function (group) {
+      list.appendChild(dayHeadRow(group));
+      if (!group.stops.length) list.appendChild(emptyDayRow(group.day));
+      group.stops.forEach(function (stop) {
+        if (editingStopKey === stop.key) list.appendChild(stopEditor(stop));
+        else list.appendChild(stopRow(stop, city));
       });
-      li.appendChild(toggle);
-
-      var edit = el("button", "stop-act", "✎");
-      edit.type = "button";
-      edit.setAttribute("aria-label", stop.n + " 일정 수정");
-      edit.addEventListener("click", function () {
-        editingStopKey = key;
-        renderCourse();
-      });
-      li.appendChild(edit);
-
-      var del = el("button", "stop-act stop-del", "✕");
-      del.type = "button";
-      del.setAttribute("aria-label", stop.n + " 일정 삭제");
-      del.addEventListener("click", function () {
-        if (!tapAllowed("stopdel:" + key)) return;
-        deleteStop(stop, city);
-      });
-      li.appendChild(del);
-
-      var map = el("a", "stop-map", "지도");
-      map.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city.name + " " + stop.n);
-      map.target = "_blank";
-      map.rel = "noopener noreferrer";
-      map.setAttribute("aria-label", stop.n + " 지도에서 열기");
-      li.appendChild(map);
-
-      list.appendChild(li);
     });
 
     $("courseProgress").textContent = done + " / " + stops.length;
@@ -1964,12 +2149,14 @@
     var timeInput = $("stopTime");
     var nameInput = $("stopName");
     var descInput = $("stopDesc");
+    var dayInput = $("stopDay");
     if (!nameInput) return;
     var city = Calc.cityById(state.course.city) || CITIES[0];
     var result = Calc.addCustomStop(state.customStops, city.id, state.course.style, {
       t: timeInput ? timeInput.value : "",
       n: nameInput.value,
-      d: descInput ? descInput.value : ""
+      d: descInput ? descInput.value : "",
+      day: dayInput ? dayInput.value : ""
     }, { stopEdits: state.stopEdits, stopHidden: state.stopHidden });
     if (!result.ok) {
       flagField(nameInput, result.error);
@@ -1981,22 +2168,32 @@
     if (descInput) descInput.value = "";
     saveLedger();
     renderCourse();
-    toast("‘" + result.item.n + "’ 일정을 추가했어요");
+    toast("‘" + result.item.n + "’ 일정을 " + Calc.dayLabel(result.item.day) + "에 추가했어요");
   }
 
-  /** 지금 보고 있는 30초 코스 일정을 글로 복사한다. */
+  /** 지금 보고 있는 30초 코스 일정을 글로 복사한다. (일차를 골랐으면 그 날만) */
   function copyCourse() {
     if (!tapAllowed("coursecopy")) return;
     var city = Calc.cityById(state.course.city) || CITIES[0];
     var opts = { customStops: state.customStops, stopEdits: state.stopEdits, stopHidden: state.stopHidden };
-    var text = Calc.buildCourseText(city.id, state.course.style, opts);
     var stops = Calc.courseStopView(city.id, state.course.style, opts);
     if (!stops.length) {
       toast("이 코스에 복사할 일정이 없어요.");
       return;
     }
+    if (state.course.day) {
+      opts.days = [state.course.day];
+      var dayStops = stops.filter(function (stop) {
+        return Calc.normalizeDay(stop.day) === state.course.day;
+      });
+      if (!dayStops.length) {
+        toast(Calc.dayLabel(state.course.day) + "에 복사할 일정이 없어요.");
+        return;
+      }
+    }
+    var text = Calc.buildCourseText(city.id, state.course.style, opts);
     copyText(text, {
-      done: "‘" + city.name + "’ 코스를 복사했어요. 메모·단톡방에 붙여넣어 보세요!",
+      done: "‘" + city.name + "’ " + (state.course.day ? Calc.dayLabel(state.course.day) + " 코스" : "코스") + "를 복사했어요. 메모·단톡방에 붙여넣어 보세요!",
       fail: "복사가 막혔어요. 브라우저의 클립보드 권한을 확인해 주세요."
     });
   }
@@ -2044,6 +2241,7 @@
   }
 
   function setupCourse() {
+    renderDaySelect();
     var form = $("stopForm");
     if (form) {
       form.addEventListener("submit", function (event) {

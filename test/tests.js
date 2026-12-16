@@ -30,6 +30,12 @@
     }, 0);
   }
 
+  function summedByCategory(rows) {
+    return sum(rows, function (row) {
+      return row.total;
+    });
+  }
+
   var tests = [
     {
       name: "엔화를 원화로 환산한다",
@@ -1560,6 +1566,234 @@
           "일정이 없을 때"
         );
         eq(calc.buildCourseText("atlantis", "photo"), "", "없는 도시");
+      }
+    },
+    {
+      name: "[분류] 카테고리별 합계·비중이 총액과 100%에 맞는다",
+      run: function (calc) {
+        var s = calc.buildSettlement(
+          ["나", "친구 1"],
+          [
+            { id: "e1", title: "호텔", amount: 240000, currency: "KRW", payer: "나", date: "2026-12-15", category: "stay", participants: ["나", "친구 1"] },
+            { id: "e2", title: "라멘", amount: 4000, currency: "JPY", payer: "나", date: "2026-12-15", category: "food", participants: ["나", "친구 1"] },
+            { id: "e3", title: "택시", amount: 30000, currency: "KRW", payer: "친구 1", date: "2026-12-16", category: "transport", participants: ["나", "친구 1"] },
+            { id: "e4", title: "기념품", amount: 12000, currency: "KRW", payer: "나", date: "2026-12-16", category: "shop", participants: ["나", "친구 1"] },
+            { id: "e5", title: "편의점", amount: 3000, currency: "KRW", payer: "나", date: "2026-12-16", category: "food", participants: ["나", "친구 1"] }
+          ],
+          { JPY: 9.2 }
+        );
+        var sum = calc.categoryTotals(s);
+        eq(sum.rows.length, 4, "쓴 분류 4개");
+        eq(sum.rows[0].id, "stay", "가장 큰 분류가 먼저");
+        eq(sum.rows[0].emoji, "🏨", "분류 이모지");
+        eq(sum.total, s.total, "합계는 정산 총액과 같다");
+        eq(summedByCategory(sum.rows), s.total, "분류 합계 = 총액");
+        eq(
+          sum.rows.reduce(function (a, r) {
+            return a + r.percent;
+          }, 0),
+          100,
+          "비중 합 = 100%"
+        );
+        var food = null;
+        sum.rows.forEach(function (r) {
+          if (r.id === "food") food = r;
+        });
+        eq(food.count, 2, "같은 분류는 합쳐서 2건");
+        eq(food.total, 36800 + 3000, "같은 분류 금액 합산(엔 4,000 → 36,800원)");
+
+        /* 반올림해도 합계·비중이 어긋나지 않는다 */
+        var tiny = calc.categoryTotals(
+          calc.buildSettlement(
+            ["나"],
+            [
+              { id: "t1", title: "a", amount: 1, currency: "KRW", payer: "나", category: "food", participants: ["나"] },
+              { id: "t2", title: "b", amount: 1, currency: "KRW", payer: "나", category: "transport", participants: ["나"] },
+              { id: "t3", title: "c", amount: 1, currency: "KRW", payer: "나", category: "stay", participants: ["나"] }
+            ],
+            {}
+          )
+        );
+        eq(summedByCategory(tiny.rows), 3, "1원씩 3건도 합이 맞는다");
+        eq(
+          tiny.rows.reduce(function (a, r) {
+            return a + r.percent;
+          }, 0),
+          100,
+          "비중 합 100%"
+        );
+        eq(tiny.rows[0].total, 1, "1원 분류");
+
+        /* 결제자가 멤버에 없는 지출은 정산과 마찬가지로 빠진다 */
+        var orphan = calc.categoryTotals(
+          calc.buildSettlement(
+            ["나"],
+            [{ id: "o1", title: "유령", amount: 50000, currency: "KRW", payer: "모르는 사람", category: "shop", participants: ["나"] }],
+            {}
+          )
+        );
+        eq(orphan.rows.length, 0, "빠진 지출만 있으면 분류도 비어 있다");
+        eq(orphan.total, 0, "합계 0");
+        eq(calc.categoryTotals(calc.buildSettlement([], [], {})).rows.length, 0, "지출 없음");
+
+        /* 환율이 바뀌면 금액·비중도 따라 바뀐다 */
+        var yenOnly = [
+          { id: "y1", title: "스시", amount: 10000, currency: "JPY", payer: "나", category: "food", participants: ["나"] },
+          { id: "y2", title: "버스", amount: 1000, currency: "JPY", payer: "나", category: "transport", participants: ["나"] }
+        ];
+        var cheap = calc.categoryTotals(calc.buildSettlement(["나"], yenOnly, { JPY: 9.2 }));
+        var pricey = calc.categoryTotals(calc.buildSettlement(["나"], yenOnly, { JPY: 10 }));
+        eq(cheap.total, 101200, "9.2원 기준");
+        eq(pricey.total, 110000, "10원 기준");
+        eq(cheap.rows[0].total, 92000, "분류 금액도 환율을 따른다");
+        eq(pricey.rows[0].total, 100000, "바뀐 환율 반영");
+        eq(cheap.rows[0].percent, pricey.rows[0].percent, "같은 비율이면 비중은 그대로");
+
+        var mixed = calc.categoryTotals(
+          calc.buildSettlement(
+            ["나"],
+            yenOnly.concat([
+              { id: "k1", title: "커피", amount: 10000, currency: "KRW", payer: "나", category: "food", participants: ["나"] }
+            ]),
+            { JPY: 9.2 }
+          )
+        );
+        ok(mixed.rows[0].percent > cheap.rows[0].percent, "같은 분류 지출이 늘면 비중도 커진다");      }
+    },
+    {
+      name: "[코스] 일정은 Day 1~3으로 나뉘고 일차 → 시간 순서로 보인다",
+      run: function (calc) {
+        eq(calc.COURSE_DAYS, 3, "Day 1~3");
+        eq(calc.normalizeDay(0), 1, "0은 Day 1");
+        eq(calc.normalizeDay(2), 2, "Day 2");
+        eq(calc.normalizeDay("3"), 3, "문자도 읽는다");
+        eq(calc.normalizeDay(9), 3, "넘치면 마지막 날");
+        eq(calc.normalizeDay("abc"), 1, "이상한 값은 Day 1");
+        eq(calc.normalizeDay(undefined), 1, "빈 값은 Day 1");
+        eq(calc.dayLabel(2), "Day 2", "일차 이름");
+
+        var base = calc.courseStopView("osaka", "food", {});
+        eq(base[0].day, 1, "기본 일정은 Day 1");
+        eq(base[1].day, 1, "기본 일정은 Day 1");
+
+        var map = calc.addCustomStop({}, "osaka", "food", { t: "09:00", n: "2일차 아침", d: "호텔 조식", day: 2 }, { seed: "d1" }).map;
+        eq(map["osaka|food"][0].day, 2, "추가한 일차가 저장된다");
+        map = calc.addCustomStop(map, "osaka", "food", { t: "07:30", n: "3일차 조조", day: 3 }, { seed: "d2" }).map;
+        map = calc.addCustomStop(map, "osaka", "food", { t: "20:00", n: "첫날 야식" }, { seed: "d3" }).map;
+        eq(map["osaka|food"][2].day, 1, "일차를 안 고르면 Day 1");
+
+        var view = calc.courseStopView("osaka", "food", { customStops: map });
+        eq(view.length, 6, "기본 3 + 내 일정 3");
+        eq(view[3].n, "첫날 야식", "Day 1 시간 순서대로 뒤에");
+        eq(view[3].day, 1, "Day 1");
+        eq(view[4].n, "2일차 아침", "Day 2가 Day 1 다음");
+        eq(view[4].day, 2, "Day 2");
+        eq(view[5].n, "3일차 조조", "Day 3은 이른 시간이어도 맨 뒤");
+        eq(view[5].day, 3, "Day 3");
+
+        var groups = calc.groupStopsByDay(view);
+        eq(groups.length, 3, "일차 묶음 3개");
+        eq(groups[0].label, "Day 1", "첫 묶음 이름");
+        eq(groups[0].stops.length, 4, "Day 1은 4개");
+        eq(groups[1].stops.length, 1, "Day 2는 1개");
+        eq(groups[2].stops[0].n, "3일차 조조", "Day 3 내용");
+
+        var moved = calc.updateCustomStop(map, "osaka", "food", "sd1", { t: "09:00", n: "2일차 아침", d: "호텔 조식", day: 3 }, {});
+        eq(moved.ok, true, "수정");
+        eq(moved.item.day, 3, "수정으로 일차를 옮긴다");
+        var movedView = calc.courseStopView("osaka", "food", { customStops: moved.map });
+        eq(movedView[4].n, "3일차 조조", "Day 2가 비면 Day 3이 당겨진다");
+        eq(movedView[5].n, "2일차 아침", "같은 날 안에서 시간 순서");
+
+        var bad = calc.addCustomStop(map, "osaka", "food", { t: "09:00", n: "아침", day: 99 }, { seed: "d4" });
+        eq(bad.item.day, 3, "넘치는 일차는 마지막 날로 맞춘다");
+      }
+    },
+    {
+      name: "[코스] 기본 일정도 수정하며 일차를 옮길 수 있다",
+      run: function (calc) {
+        var edit = calc.applyStopEdit({}, "osaka", "food", 0, { t: "11:30", n: "신세카이 쿠시카쓰", d: "소스 두 번 찍기 금지, 그 맛", day: 2 }, {});
+        eq(edit.ok, true, "수정");
+        eq(edit.map["osaka|food|0"].day, 2, "바꾼 일차가 저장된다");
+        var view = calc.courseStopView("osaka", "food", { stopEdits: edit.map });
+        eq(view[0].n, "구로몬 시장", "Day 2로 옮긴 일정은 뒤로 간다");
+        eq(view[2].day, 2, "옮긴 일정은 Day 2");
+        eq(view[2].key, "osaka|food|0", "옮겨도 체크 열쇠는 그대로");
+
+        var same = calc.applyStopEdit(edit.map, "osaka", "food", 0, { t: "11:30", n: "신세카이 쿠시카쓰", d: "소스 두 번 찍기 금지, 그 맛" }, {});
+        eq(same.ok, true, "일차를 원래대로");
+        eq(Object.keys(same.map).length, 0, "일차까지 기본값과 같으면 저장하지 않는다");
+
+        var messy = calc.makeTrip({
+          legacy: {
+            customStops: {
+              "osaka|food": [
+                { id: "s1", n: "2일차 점심", day: 2 },
+                { id: "s2", n: "이상한 날", day: 42 },
+                { id: "s3", n: "빈 날" }
+              ]
+            },
+            stopEdits: { "osaka|food|1": { day: 3 } }
+          }
+        });
+        eq(messy.customStops["osaka|food"][0].day, 2, "저장된 일차 유지");
+        eq(messy.customStops["osaka|food"][1].day, 3, "넘치는 값은 마지막 날로");
+        eq(messy.customStops["osaka|food"][2].day, 1, "없는 값은 Day 1");
+        eq(messy.stopEdits["osaka|food|1"].day, 3, "기본 일정 수정의 일차");
+        eq(messy.course.day, 0, "일차 필터 기본은 전체");
+        eq(calc.normalizeCourse({ city: "osaka", style: "food", day: 2 }).day, 2, "일차 필터 저장");
+        eq(calc.normalizeCourse({ city: "osaka", style: "food", day: 9 }).day, 0, "이상한 필터는 전체");
+      }
+    },
+    {
+      name: "[코스] 일차별 코스 복사 — 여러 날이면 Day 머리글, 하루면 예전 그대로",
+      run: function (calc) {
+        var multi = {
+          customStops: {
+            "tokyo|photo": [
+              { id: "c1", t: "10:00", n: "2일차 산책", d: "", day: 2 },
+              { id: "c2", t: "09:00", n: "3일차 시장", d: "아침", day: 3 }
+            ]
+          }
+        };
+        var lines = calc.buildCourseText("tokyo", "photo", multi).split("\n");
+        eq(lines[0], "🇯🇵 도쿄 · 📸 풍경·인생샷 (2박 3일)", "머리글");
+        eq(lines[1], "Day 1", "Day 1 머리글");
+        eq(lines[2], "09:30 메이지 신궁 — 도심 숲 참배길 산책", "Day 1 첫 일정");
+        eq(lines[5], "", "일차 사이 빈 줄");
+        eq(lines[6], "Day 2", "Day 2 머리글");
+        eq(lines[7], "10:00 2일차 산책", "Day 2 일정");
+        eq(lines[8], "", "일차 사이 빈 줄");
+        eq(lines[9], "Day 3", "Day 3 머리글");
+        eq(lines[10], "09:00 3일차 시장 — 아침", "Day 3 일정");
+        eq(lines.length, 11, "머리글 + 3일치");
+
+        var onlyDay2 = calc.buildCourseText("tokyo", "photo", {
+          customStops: multi.customStops,
+          days: [2]
+        }).split("\n");
+        eq(onlyDay2.length, 2, "고른 일차만 적는다");
+        eq(onlyDay2[1], "10:00 2일차 산책", "Day 2 한 줄");
+
+        var emptyDay = calc.buildCourseText("tokyo", "photo", { days: [3] });
+        eq(emptyDay, "🇯🇵 도쿄 · 📸 풍경·인생샷 (2박 3일)\n아직 일정이 없어요.", "비어 있는 일차");
+
+        /* 하루짜리 코스는 예전과 똑같은 글 */
+        eq(
+          calc.buildCourseText("osaka", "food", {}).split("\n").length,
+          4,
+          "하루 코스는 머리글 + 3줄"
+        );
+        eq(
+          calc.buildCourseText("osaka", "food", {}).indexOf("Day"),
+          -1,
+          "하루 코스에는 Day 머리글이 없다"
+        );
+        eq(
+          calc.buildCourseText("tokyo", "photo", { customStops: multi.customStops, days: [1] }).indexOf("Day 1"),
+          -1,
+          "한 일차만 골라도 머리글은 넣지 않는다"
+        );
       }
     }
   ];

@@ -571,13 +571,49 @@
       var picked = cityById(city);
       open = picked ? picked.preset : "";
     }
-    return { city: city, style: style, cityPicked: course.cityPicked === true, open: open };
+    /* day는 화면에서 고른 일차 필터다. 0이면 전체 보기, 1~COURSE_DAYS는 그 일차만. */
+    var day = Math.round(Number(course.day));
+    if (!isFinite(day) || day < 0 || day > COURSE_DAYS) day = 0;
+    return { city: city, style: style, cityPicked: course.cityPicked === true, open: open, day: day };
   }
 
   /* ---------------- 30초 코스 — 일정 직접 추가·수정 ---------------- */
   var STOP_NAME_MAX = 40;
   var STOP_DESC_MAX = 60;
   var MAX_CUSTOM_STOPS = 12;
+  /* 코스 일정은 Day 1~3으로 나눠 담는다. 한 코스(도시+스타일)를 최대 3일 동선으로 본다. */
+  var COURSE_DAYS = 3;
+
+  /** 일차 번호를 1~COURSE_DAYS 안으로 맞춘다. 비었거나 이상한 값은 Day 1. */
+  function normalizeDay(value) {
+    if (value === undefined || value === null || value === "") return 1;
+    var day = Math.round(Number(value));
+    if (!isFinite(day) || day < 1) return 1;
+    if (day > COURSE_DAYS) return COURSE_DAYS;
+    return day;
+  }
+
+  function dayLabel(day) {
+    return "Day " + normalizeDay(day);
+  }
+
+  /** 일정 목록을 일차별로 묶는다 — Day 1부터 차례대로, 들어 있는 일차만. */
+  function groupStopsByDay(stops) {
+    var groups = [];
+    var byDay = Object.create(null);
+    (Array.isArray(stops) ? stops : []).forEach(function (stop) {
+      var day = normalizeDay(stop && stop.day);
+      if (!byDay[day]) {
+        byDay[day] = { day: day, label: dayLabel(day), stops: [] };
+        groups.push(byDay[day]);
+      }
+      byDay[day].stops.push(stop);
+    });
+    groups.sort(function (a, b) {
+      return a.day - b.day;
+    });
+    return groups;
+  }
 
   /** 한 코스(도시+스타일)를 가리키는 열쇠. */
   function courseKey(cityId, styleId) {
@@ -638,7 +674,7 @@
         return { ok: false, error: "이미 코스에 있는 장소예요." };
       }
     }
-    return { ok: true, value: { t: time, n: name, d: desc }, error: "" };
+    return { ok: true, value: { t: time, n: name, d: desc, day: normalizeDay(raw.day) }, error: "" };
   }
 
   /** 저장된 직접 추가 일정을 안전한 모양으로 정리한다. (빈 값·초장문·중복 도시는 버린다) */
@@ -673,7 +709,7 @@
         if (!id || seenIds[id]) id = makeCustomStopId(clean);
         seenNames[nameKey] = true;
         seenIds[id] = true;
-        clean.push({ id: id, t: time, n: name, d: desc });
+        clean.push({ id: id, t: time, n: name, d: desc, day: normalizeDay(item.day) });
       });
       if (clean.length) out[key] = clean;
     });
@@ -704,8 +740,9 @@
       if (time === null) time = base.t;
       var desc = patch.d === undefined ? base.d : cleanStopText(patch.d);
       if (desc.length > STOP_DESC_MAX) desc = base.d;
-      if (name === base.n && time === base.t && desc === base.d) return;
-      out[key] = { t: time, n: name, d: desc };
+      var day = patch.day === undefined ? normalizeDay(base.day) : normalizeDay(patch.day);
+      if (name === base.n && time === base.t && desc === base.d && day === normalizeDay(base.day)) return;
+      out[key] = { t: time, n: name, d: desc, day: day };
     });
     return out;
   }
@@ -732,13 +769,17 @@
     return id;
   }
 
-  /** 시간이 이른 순으로 정렬한다. 시간이 없는 일정은 맨 뒤로, 같은 시간은 원래 차례대로. */
+  /** 일차가 이른 순, 같은 일차에서는 시간이 이른 순으로 정렬한다.
+      시간이 없는 일정은 그 일차 맨 뒤로, 같은 시간은 원래 차례대로. */
   function sortCourseStops(list) {
     return (Array.isArray(list) ? list : [])
       .map(function (item, index) {
         return { item: item, index: index };
       })
       .sort(function (a, b) {
+        var ad = normalizeDay(a.item.day);
+        var bd = normalizeDay(b.item.day);
+        if (ad !== bd) return ad - bd;
         var at = typeof a.item.t === "string" ? a.item.t : "";
         var bt = typeof b.item.t === "string" ? b.item.t : "";
         if (!at && !bt) return a.index - b.index;
@@ -775,7 +816,8 @@
         id: "",
         t: patch ? patch.t : stop.t,
         n: patch ? patch.n : stop.n,
-        d: patch ? patch.d : stop.d
+        d: patch ? patch.d : stop.d,
+        day: normalizeDay(patch && patch.day !== undefined ? patch.day : stop.day)
       });
     });
 
@@ -788,7 +830,8 @@
         id: item.id,
         t: item.t,
         n: item.n,
-        d: item.d
+        d: item.d,
+        day: normalizeDay(item.day)
       });
     });
 
@@ -797,9 +840,11 @@
 
   /**
    * 30초 코스 일정을 메모·단톡방에 붙여넣기 좋은 글로 만든다 (화면에 보이는 순서 그대로).
-   * 직접 추가·수정·숨김을 반영한 지금 코스를 시간 순으로 적는다.
+   * 직접 추가·수정·숨김을 반영하고, 일차가 둘 이상이면 “Day 1 / Day 2” 머리글을 넣는다.
+   * options.days에 일차 번호 배열을 넣으면 그 일차만 적는다.
    */
   function buildCourseText(cityId, styleId, options) {
+    var opts = options && typeof options === "object" ? options : {};
     var city = cityById(cityId);
     if (!city) return "";
     var style = null;
@@ -807,16 +852,31 @@
       if (COURSE_STYLES[i].id === styleId) style = COURSE_STYLES[i];
     }
     if (!style) style = COURSE_STYLES[0];
-    var stops = courseStopView(city.id, style.id, options);
+    var stops = courseStopView(city.id, style.id, opts);
+    if (Array.isArray(opts.days) && opts.days.length) {
+      var wanted = opts.days.map(normalizeDay);
+      stops = stops.filter(function (stop) {
+        return wanted.indexOf(normalizeDay(stop.day)) !== -1;
+      });
+    }
     var lines = [city.flag + " " + city.name + " · " + style.name + " (" + city.span + ")"];
     if (!stops.length) {
       lines.push("아직 일정이 없어요.");
       return lines.join("\n");
     }
-    stops.forEach(function (stop) {
-      var line = (stop.t || "미정") + " " + stop.n;
-      if (stop.d) line += " — " + stop.d;
-      lines.push(line);
+    /* 하루짜리 코스는 예전과 같은 글로(머리글만), 여러 날이면 일차별로 나눠 적는다. */
+    var groups = groupStopsByDay(stops);
+    var multi = groups.length > 1;
+    groups.forEach(function (group, index) {
+      if (multi) {
+        if (index > 0) lines.push("");
+        lines.push(group.label);
+      }
+      group.stops.forEach(function (stop) {
+        var line = (stop.t || "미정") + " " + stop.n;
+        if (stop.d) line += " — " + stop.d;
+        lines.push(line);
+      });
     });
     return lines.join("\n");
   }
@@ -864,7 +924,7 @@
     var check = validateStopInput(input, names);
     if (!check.ok) return { ok: false, error: check.error, map: current, item: null };
 
-    var item = { id: makeCustomStopId(list, opts), t: check.value.t, n: check.value.n, d: check.value.d };
+    var item = { id: makeCustomStopId(list, opts), t: check.value.t, n: check.value.n, d: check.value.d, day: check.value.day };
     var next = copyStopMap(current);
     next[key] = list.concat([item]);
     return { ok: true, item: item, map: next, error: "" };
@@ -891,7 +951,7 @@
     var check = validateStopInput(input, names);
     if (!check.ok) return { ok: false, error: check.error, map: current, item: null };
 
-    var item = { id: id, t: check.value.t, n: check.value.n, d: check.value.d };
+    var item = { id: id, t: check.value.t, n: check.value.n, d: check.value.d, day: check.value.day };
     var nextList = list.slice();
     nextList[at] = item;
     var next = copyStopMap(current);
@@ -942,7 +1002,7 @@
     var id = wanted && !idTaken ? wanted : makeCustomStopId(list, { seed: wanted });
     var at = typeof index === "number" && index >= 0 && index <= list.length ? Math.floor(index) : list.length;
     var next = copyStopMap(current);
-    next[key] = list.slice(0, at).concat([{ id: id, t: time, n: name, d: desc }]).concat(list.slice(at));
+    next[key] = list.slice(0, at).concat([{ id: id, t: time, n: name, d: desc, day: normalizeDay(item.day) }]).concat(list.slice(at));
     return next;
   }
 
@@ -962,10 +1022,18 @@
     var check = validateStopInput(input, names);
     if (!check.ok) return { ok: false, error: check.error, map: current, edit: null };
 
-    var edit = { t: check.value.t, n: check.value.n, d: check.value.d };
+    var edit = { t: check.value.t, n: check.value.n, d: check.value.d, day: check.value.day };
     var next = copyStopMap(current);
-    if (edit.t === base.t && edit.n === base.n && edit.d === base.d) delete next[key];
-    else next[key] = edit;
+    if (
+      edit.t === base.t &&
+      edit.n === base.n &&
+      edit.d === base.d &&
+      edit.day === normalizeDay(base.day)
+    ) {
+      delete next[key];
+    } else {
+      next[key] = edit;
+    }
     return { ok: true, map: next, edit: edit, error: "" };
   }
 
@@ -1680,6 +1748,84 @@
     };
   }
 
+  /**
+   * 지출을 분류(식비·교통·숙소·쇼핑·관광·기타)별로 묶어 합계와 비중을 낸다.
+   * 합계는 정산 총액과 1원까지, 비중은 100%까지 맞춘다(남는 차이는 가장 큰 분류에 준다).
+   * 결제자가 멤버에 없어 정산에서 빠진 지출은 여기서도 모든다.
+   */
+  function categoryTotals(settlement) {
+    var s = settlement || buildSettlement([], [], DEFAULT_RATES);
+    var buckets = Object.create(null);
+    var seen = [];
+    ((s.expenses || [])).forEach(function (e) {
+      var id = isCategory(e.category) ? e.category : "etc";
+      if (!buckets[id]) {
+        buckets[id] = { id: id, total: 0, count: 0 };
+        seen.push(id);
+      }
+      buckets[id].total += toNumber(e.krw);
+      buckets[id].count += 1;
+    });
+    if (!seen.length) return { total: 0, count: 0, rows: [] };
+
+    var ranks = Object.create(null);
+    CATEGORIES.forEach(function (cat, index) {
+      ranks[cat.id] = index;
+    });
+
+    var rows = seen.map(function (id) {
+      var cat = categoryOf(id);
+      return {
+        id: id,
+        name: cat.name,
+        emoji: cat.emoji,
+        total: Math.round(buckets[id].total),
+        count: buckets[id].count
+      };
+    });
+    rows.sort(function (a, b) {
+      if (b.total !== a.total) return b.total - a.total;
+      return ranks[a.id] - ranks[b.id];
+    });
+
+    var total = Math.round(((s.expenses || [])).reduce(function (sum, e) {
+      return sum + toNumber(e.krw);
+    }, 0));
+    /* 반올림 오차는 가장 큰 분류에 몰아 합계가 총액과 어긋나지 않게 한다. */
+    var summed = rows.reduce(function (sum, row) {
+      return sum + row.total;
+    }, 0);
+    if (summed !== total) rows[0].total += total - summed;
+
+    if (total > 0) {
+      var floorSum = 0;
+      var leftovers = rows.map(function (row, index) {
+        var exact = (row.total / total) * 100;
+        var base = Math.floor(exact);
+        row.percent = base;
+        floorSum += base;
+        return { index: index, rest: exact - base };
+      });
+      leftovers.sort(function (a, b) {
+        return b.rest - a.rest;
+      });
+      var remain = 100 - floorSum;
+      for (var i = 0; i < remain && i < leftovers.length; i += 1) {
+        rows[leftovers[i].index].percent += 1;
+      }
+    } else {
+      rows.forEach(function (row) {
+        row.percent = 0;
+      });
+    }
+
+    return {
+      total: total,
+      count: (s.expenses || []).length,
+      rows: rows
+    };
+  }
+
   /** 지출에 실제로 쓰인 통화 목록 (환율 안내 줄에 쓴다). */
   function usedCurrencies(settlement) {
     var seen = Object.create(null);
@@ -2235,6 +2381,10 @@
     STOP_NAME_MAX: STOP_NAME_MAX,
     STOP_DESC_MAX: STOP_DESC_MAX,
     MAX_CUSTOM_STOPS: MAX_CUSTOM_STOPS,
+    COURSE_DAYS: COURSE_DAYS,
+    normalizeDay: normalizeDay,
+    dayLabel: dayLabel,
+    groupStopsByDay: groupStopsByDay,
     normalizeStopTime: normalizeStopTime,
     validateStopInput: validateStopInput,
     normalizeCustomStops: normalizeCustomStops,
@@ -2292,6 +2442,7 @@
     normalizeMembers: normalizeMembers,
     normalizeExpenses: normalizeExpenses,
     buildSettlement: buildSettlement,
+    categoryTotals: categoryTotals,
     usedCurrencies: usedCurrencies,
     buildShareText: buildShareText,
     buildShareBrief: buildShareBrief,
