@@ -487,6 +487,37 @@
     return Array.isArray(stops) ? stops : [];
   }
 
+  /* ---------------- 한국어 조사 ---------------- */
+  /** 마지막 글자의 받침 번호(ㄱ=1 … ㅎ=27). 받침이 없거나 한글 음절이 아니면 0, ㄹ 받침은 8. */
+  function finalConsonant(word) {
+    var text = typeof word === "string" ? word.replace(/\s+$/, "") : "";
+    if (!text) return 0;
+    var code = text.charCodeAt(text.length - 1);
+    if (code < 0xac00 || code > 0xd7a3) return 0;
+    return (code - 0xac00) % 28;
+  }
+
+  /** 마지막 글자에 받침이 있는지. */
+  function hasBatchim(word) {
+    return finalConsonant(word) !== 0;
+  }
+
+  /** 받침에 맞는 조사를 붙인다. 예) withJosa("도쿄", "이에요", "예요") → "도쿄예요" */
+  function withJosa(word, afterBatchim, afterVowel) {
+    return String(word) + (hasBatchim(word) ? afterBatchim : afterVowel);
+  }
+
+  /** ‘으로/로’ — 받침이 없거나 ㄹ 받침이면 ‘로’. 예) withRo("뉴욕") → "뉴욕으로", withRo("서울") → "서울로" */
+  function withRo(word) {
+    var jong = finalConsonant(word);
+    return String(word) + (jong !== 0 && jong !== 8 ? "으로" : "로");
+  }
+
+  /** ‘이에요/예요’ — 받침이 있으면 ‘이에요’. 예) withIeyo("방콕") → "방콕이에요", withIeyo("도쿄") → "도쿄예요" */
+  function withIeyo(word) {
+    return String(word) + (hasBatchim(word) ? "이에요" : "예요");
+  }
+
   /** 여행지 프리셋에 맞는 기본 코스 도시 (없으면 그 프리셋의 첫 도시). */
   function presetCity(presetId) {
     var wanted = PRESET_CITY[presetId];
@@ -762,6 +793,32 @@
     });
 
     return sortCourseStops(out);
+  }
+
+  /**
+   * 30초 코스 일정을 메모·단톡방에 붙여넣기 좋은 글로 만든다 (화면에 보이는 순서 그대로).
+   * 직접 추가·수정·숨김을 반영한 지금 코스를 시간 순으로 적는다.
+   */
+  function buildCourseText(cityId, styleId, options) {
+    var city = cityById(cityId);
+    if (!city) return "";
+    var style = null;
+    for (var i = 0; i < COURSE_STYLES.length; i += 1) {
+      if (COURSE_STYLES[i].id === styleId) style = COURSE_STYLES[i];
+    }
+    if (!style) style = COURSE_STYLES[0];
+    var stops = courseStopView(city.id, style.id, options);
+    var lines = [city.flag + " " + city.name + " · " + style.name + " (" + city.span + ")"];
+    if (!stops.length) {
+      lines.push("아직 일정이 없어요.");
+      return lines.join("\n");
+    }
+    stops.forEach(function (stop) {
+      var line = (stop.t || "미정") + " " + stop.n;
+      if (stop.d) line += " — " + stop.d;
+      lines.push(line);
+    });
+    return lines.join("\n");
   }
 
   /** 같은 코스에서 이미 쓰는 장소 이름 (exceptKey에 넘긴 일정은 뺀다). */
@@ -2162,6 +2219,12 @@
     PRESET_CITY: PRESET_CITY,
     cityById: cityById,
     courseStops: courseStops,
+    finalConsonant: finalConsonant,
+    hasBatchim: hasBatchim,
+    withJosa: withJosa,
+    withRo: withRo,
+    withIeyo: withIeyo,
+    buildCourseText: buildCourseText,
     presetCity: presetCity,
     courseGroups: courseGroups,
     hasCourseGroup: hasCourseGroup,

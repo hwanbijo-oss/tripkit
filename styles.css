@@ -398,6 +398,14 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   margin-bottom: 6px;
 }
 .course-head .hint { margin-top: 0; }
+.course-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.course-head-right .btn.sm { padding: 5px 10px; font-size: 12px; }
 .course-preset {
   display: flex;
   align-items: center;

@@ -1508,6 +1508,59 @@
         eq(Object.keys(messy.stopEdits).length, 0, "잘못된 수정값은 버린다");
         eq(Object.keys(messy.stopHidden).length, 2, "숨김은 그대로");
       }
+    },
+    {
+      name: "[코스] 도시 이름 뒤 한국어 조사가 받침에 맞게 바뀐다",
+      run: function (calc) {
+        eq(calc.hasBatchim("뉴욕"), true, "뉴욕은 받침 있음");
+        eq(calc.hasBatchim("도쿄"), false, "도쿄는 받침 없음");
+        eq(calc.withRo("뉴욕"), "뉴욕으로", "뉴욕 + 으로");
+        eq(calc.withRo("방콕"), "방콕으로", "방콕 + 으로");
+        eq(calc.withRo("도쿄"), "도쿄로", "도쿄 + 로");
+        eq(calc.withRo("파리"), "파리로", "파리 + 로");
+        eq(calc.withRo("서울"), "서울로", "ㄹ 받침 뒤에는 로");
+        eq(calc.withIeyo("도쿄"), "도쿄예요", "도쿄 + 예요");
+        eq(calc.withIeyo("방콕"), "방콕이에요", "방콕 + 이에요");
+        eq(calc.withIeyo("뉴욕"), "뉴욕이에요", "뉴욕 + 이에요");
+        eq(calc.withIeyo("서울"), "서울이에요", "ㄹ 받침 뒤에는 이에요");
+        eq(calc.withJosa("부산", "이", "가"), "부산이", "withJosa 받침");
+        eq(calc.withJosa("제주", "이", "가"), "제주가", "withJosa 모음");
+        eq(calc.withRo(""), "로", "빈 이름");
+      }
+    },
+    {
+      name: "[코스] 코스 일정을 붙여넣기 좋은 글로 만든다",
+      run: function (calc) {
+        var text = calc.buildCourseText("tokyo", "photo", {});
+        var lines = text.split("\n");
+        eq(lines.length, 4, "머리글 + 일정 3줄");
+        eq(lines[0], "🇯🇵 도쿄 · 📸 풍경·인생샷 (2박 3일)", "머리글");
+        eq(lines[1], "09:30 메이지 신궁 — 도심 숲 참배길 산책", "첫 일정");
+        eq(lines[2], "13:00 시부야 스크램블 — 교차로 위에서 내려다보는 인파", "둘째 일정");
+        eq(lines[3], "17:00 도쿄타워 — 해 질 녘 전망대에서 시내 한 컷", "셋째 일정");
+
+        var opts = {
+          stopEdits: { "tokyo|photo|0": { t: "09:00", n: "메이지 신궁", d: "이른 아침" } },
+          stopHidden: { "tokyo|photo|1": true },
+          customStops: { "tokyo|photo": [{ id: "c1", t: "20:00", n: "야식", d: "라멘" }, { id: "c2", t: "", n: "산책", d: "" }] }
+        };
+        var edited = calc.buildCourseText("tokyo", "photo", opts).split("\n");
+        eq(edited.length, 5, "머리글 + 숨김 1개 반영 + 직접 추가 2개");
+        eq(edited[1], "09:00 메이지 신궁 — 이른 아침", "수정 반영");
+        eq(edited[2], "17:00 도쿄타워 — 해 질 녘 전망대에서 시내 한 컷", "숨김 반영");
+        eq(edited[3], "20:00 야식 — 라멘", "시간 있는 직접 추가");
+        eq(edited[4], "미정 산책", "시간 없는 일정은 미정으로 뒤에");
+        ok(text.indexOf("시부야 스크램블") !== -1, "기본 코스에 있던 장소");
+        ok(edited.join("\n").indexOf("시부야 스크램블") === -1, "숨긴 장소는 빠진다");
+
+        var hiddenAll = { "tokyo|photo|0": true, "tokyo|photo|1": true, "tokyo|photo|2": true };
+        eq(
+          calc.buildCourseText("tokyo", "photo", { stopHidden: hiddenAll }),
+          "🇯🇵 도쿄 · 📸 풍경·인생샷 (2박 3일)\n아직 일정이 없어요.",
+          "일정이 없을 때"
+        );
+        eq(calc.buildCourseText("atlantis", "photo"), "", "없는 도시");
+      }
     }
   ];
 

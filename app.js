@@ -1651,16 +1651,16 @@
       note.hidden = true;
       return;
     }
-    $("coursePresetText").textContent = "여행지 프리셋은 " + preset.name + "인데 코스는 " + city.name + "이에요.";
+    $("coursePresetText").textContent = "여행지 프리셋은 " + preset.name + "인데 코스는 " + Calc.withIeyo(city.name) + ".";
     var btn = $("coursePresetBtn");
     btn.hidden = false;
-    btn.textContent = targetCity.name + "로 맞추기";
+    btn.textContent = Calc.withRo(targetCity.name) + " 맞추기";
     btn.onclick = function () {
       selectCourseCity(targetCity.id);
       saveLedger();
       renderCourseChips();
       renderCourse();
-      toast("코스 도시를 " + targetCity.name + "로 맞췄어요");
+      toast("코스 도시를 " + Calc.withRo(targetCity.name) + " 맞췄어요");
     };
     note.hidden = false;
   }
@@ -1984,6 +1984,23 @@
     toast("‘" + result.item.n + "’ 일정을 추가했어요");
   }
 
+  /** 지금 보고 있는 30초 코스 일정을 글로 복사한다. */
+  function copyCourse() {
+    if (!tapAllowed("coursecopy")) return;
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var opts = { customStops: state.customStops, stopEdits: state.stopEdits, stopHidden: state.stopHidden };
+    var text = Calc.buildCourseText(city.id, state.course.style, opts);
+    var stops = Calc.courseStopView(city.id, state.course.style, opts);
+    if (!stops.length) {
+      toast("이 코스에 복사할 일정이 없어요.");
+      return;
+    }
+    copyText(text, {
+      done: "‘" + city.name + "’ 코스를 복사했어요. 메모·단톡방에 붙여넣어 보세요!",
+      fail: "복사가 막혔어요. 브라우저의 클립보드 권한을 확인해 주세요."
+    });
+  }
+
   /** 이 코스만 기본 일정으로 되돌린다 (직접 추가·수정·숨김 모두 지우고 되돌리기 제공). */
   function resetCourseStops() {
     var city = Calc.cityById(state.course.city) || CITIES[0];
@@ -2036,6 +2053,8 @@
     }
     var reset = $("courseReset");
     if (reset) reset.addEventListener("click", resetCourseStops);
+    var copyBtn = $("courseCopyBtn");
+    if (copyBtn) copyBtn.addEventListener("click", copyCourse);
   }
 
   /* ---------------- 수하물 ---------------- */
@@ -2292,9 +2311,13 @@
     });
   }
 
-  function copyText(text) {
+  function copyText(text, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var doneMessage = typeof opts.done === "string" ? opts.done : "복사했어요. 단톡방에 붙여넣으세요!";
+    var failMessage =
+      typeof opts.fail === "string" ? opts.fail : "복사가 막혔어요. ‘공유 문구 미리 보기’를 길게 눌러 복사해 주세요.";
     function finish(ok) {
-      toast(ok ? "복사했어요. 단톡방에 붙여넣으세요!" : "복사가 막혔어요. ‘공유 문구 미리 보기’를 길게 눌러 복사해 주세요.");
+      toast(ok ? doneMessage : failMessage);
       return ok;
     }
     if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
