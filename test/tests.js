@@ -1306,6 +1306,208 @@
         eq(calc.dutyKrw(-5, 1400), 0, "음수는 0");
         eq(calc.dutyKrw(0, 1400), 0, "0달러");
       }
+    },
+
+    /* ---- 4. 나라별로 접었다 펼치는 코스 ---- */
+    {
+      name: "[코스] 나라 묶음은 7개이고 지금 고른 도시의 나라를 펼친다",
+      run: function (calc) {
+        var groups = calc.courseGroups();
+        eq(groups.length, 7, "나라 수");
+        eq(sum(groups, function (g) {
+          return g.cities.length;
+        }), 20, "도시 수");
+
+        var course = calc.normalizeCourse({ city: "osaka", style: "photo" });
+        eq(course.open, "japan", "오사카의 나라가 펼쳐진다");
+        eq(course.style, "photo", "스타일 유지");
+        eq(course.cityPicked, false, "직접 고르지 않음");
+
+        eq(calc.normalizeCourse({ city: "seoul", style: "food", open: "korea" }).open, "korea", "저장된 펼침");
+        eq(calc.normalizeCourse({ city: "seoul", style: "food", open: "" }).open, "", "모두 접은 상태는 그대로");
+        eq(calc.normalizeCourse({ city: "seoul", style: "food", open: "atlantis" }).open, "korea", "없는 나라는 도시 기준으로");
+        eq(calc.normalizeCourse({ city: "", style: "x" }).open, "", "도시가 없으면 접힌 채로");
+        eq(calc.normalizeCourse({ city: "nowhere", style: "night" }).city, "", "없는 도시는 비운다");
+        eq(calc.normalizeCourse(null).style, "food", "기본 스타일");
+        eq(calc.hasCourseGroup("japan"), true, "일본 있음");
+        eq(calc.hasCourseGroup(""), false, "빈 값은 없음");
+        eq(calc.hasCourseGroup("atlantis"), false, "없는 나라");
+      }
+    },
+
+    /* ---- 5. 코스 일정 직접 추가·수정·삭제 ---- */
+    {
+      name: "[코스] 일정 시간은 00:00~23:59 꼴로 맞춘다",
+      run: function (calc) {
+        eq(calc.normalizeStopTime("9:05"), "09:05", "한 자리 시");
+        eq(calc.normalizeStopTime(" 18:30 "), "18:30", "앞뒤 공백");
+        eq(calc.normalizeStopTime(""), "", "빈 값");
+        eq(calc.normalizeStopTime(undefined), "", "없는 값");
+        eq(calc.normalizeStopTime("24:00"), null, "24시");
+        eq(calc.normalizeStopTime("12:60"), null, "60분");
+        eq(calc.normalizeStopTime("저녁"), null, "글자");
+
+        var bad = calc.validateStopInput({ t: "25:00", n: "카페" }, []);
+        eq(bad.ok, false, "잘못된 시간");
+        eq(calc.validateStopInput({ t: "10:00", n: "  " }, []).ok, false, "빈 장소");
+        eq(calc.validateStopInput({ n: "가".repeat(calc.STOP_NAME_MAX + 1) }, []).ok, false, "긴 장소");
+        eq(calc.validateStopInput({ n: "카페", d: "가".repeat(calc.STOP_DESC_MAX + 1) }, []).ok, false, "긴 메모");
+        eq(calc.validateStopInput({ n: "  도톤보리   산책 " }, ["도톤보리 산책"]).ok, false, "중복 장소");
+        var good = calc.validateStopInput({ t: "9:5", n: "  도톤보리  산책 ", d: "  야경  " }, []);
+        eq(good.ok, false, "두 자리 아닌 분은 거절");
+        var good2 = calc.validateStopInput({ t: "9:05", n: "  도톤보리  산책 ", d: "  야경  " }, []);
+        eq(good2.ok, true, "정상 입력");
+        eq(good2.value.t, "09:05", "시간 정리");
+        eq(good2.value.n, "도톤보리 산책", "공백 정리");
+        eq(good2.value.d, "야경", "메모 정리");
+      }
+    },
+    {
+      name: "[코스] 일정 추가·수정·삭제·되돌리기가 시간 순서를 지킨다",
+      run: function (calc) {
+        var added = calc.addCustomStop({}, "osaka", "food", { t: "12:00", n: "타코야키", d: "간식" }, { seed: "a1" });
+        eq(added.ok, true, "추가");
+        eq(added.map["osaka|food"].length, 1, "저장");
+        eq(added.item.id, "sa1", "id");
+
+        var dup = calc.addCustomStop(added.map, "osaka", "food", { t: "12:30", n: "타코야키" });
+        eq(dup.ok, false, "같은 이름 거절");
+        var dupBase = calc.addCustomStop(added.map, "osaka", "food", { t: "12:30", n: "신세카이 쿠시카쓰" });
+        eq(dupBase.ok, false, "기본 일정과도 겹치면 거절");
+
+        var view = calc.courseStopView("osaka", "food", { customStops: added.map });
+        eq(view.length, 4, "기본 3 + 내 일정 1");
+        eq(view[1].n, "타코야키", "11:30 다음 12:00에 들어간다");
+        eq(view[1].kind, "custom", "내 일정 표시");
+        eq(view[1].key, "osaka|food|cs:sa1", "열쇠");
+        eq(view[0].key, "osaka|food|0", "기본 일정 열쇠는 예전 그대로");
+
+        var zero = calc.addCustomStop(added.map, "osaka", "food", { n: "시간 미정 장소" }, { seed: "a2" });
+        var zeroView = calc.courseStopView("osaka", "food", { customStops: zero.map });
+        eq(zeroView[zeroView.length - 1].n, "시간 미정 장소", "시간 없는 일정은 맨 뒤");
+        eq(zeroView[zeroView.length - 1].t, "", "시간 없음 유지");
+
+        var edited = calc.updateCustomStop(added.map, "osaka", "food", "sa1", { t: "15:00", n: "타코야키", d: "줄 서기" }, {});
+        eq(edited.ok, true, "수정");
+        var editView = calc.courseStopView("osaka", "food", { customStops: edited.map });
+        eq(editView[2].n, "타코야키", "바뀐 시간 자리");
+        eq(editView[2].d, "줄 서기", "바뀐 메모");
+        eq(calc.updateCustomStop(added.map, "osaka", "food", "없음", { n: "x" }).ok, false, "없는 id");
+
+        var removed = calc.removeCustomStop(added.map, "osaka", "food", "sa1");
+        eq(removed.item.n, "타코야키", "지운 항목");
+        eq(removed.index, 0, "지운 자리");
+        eq(calc.courseStopView("osaka", "food", { customStops: removed.map }).length, 3, "지우면 기본만");
+
+        var restored = calc.restoreCustomStop(removed.map, "osaka", "food", removed.item, removed.index);
+        var restView = calc.courseStopView("osaka", "food", { customStops: restored });
+        eq(restView.length, 4, "되돌리면 다시 4개");
+        eq(restView[1].n, "타코야키", "원래 시간 자리");
+        eq(restView[1].id, "sa1", "같은 id로 되돌린다");
+      }
+    },
+    {
+      name: "[코스] 기본 일정 수정·숨김과 방문 체크 열쇠",
+      run: function (calc) {
+        var base = calc.courseStopView("osaka", "food", {});
+        eq(base[0].n, "신세카이 쿠시카쓰", "첫 일정");
+
+        var edit = calc.applyStopEdit({}, "osaka", "food", 0, { t: "10:30", n: "신세카이 쿠시카쓰", d: "오픈런" }, {});
+        eq(edit.ok, true, "수정");
+        eq(calc.courseStopView("osaka", "food", { stopEdits: edit.map })[0].d, "오픈런", "수정 반영");
+        eq(calc.courseStopView("osaka", "food", { stopEdits: edit.map })[0].key, base[0].key, "수정해도 체크 열쇠는 그대로");
+
+        var same = calc.applyStopEdit(edit.map, "osaka", "food", 0, { t: base[0].t, n: base[0].n, d: base[0].d }, {});
+        eq(same.ok, true, "기본값으로 되돌리기");
+        eq(Object.keys(same.map).length, 0, "기본값과 같아지면 저장하지 않는다");
+        eq(calc.applyStopEdit({}, "osaka", "food", 9, { n: "x" }).ok, false, "없는 기본 일정");
+
+        var collide = calc.applyStopEdit({}, "osaka", "food", 0, { t: "10:00", n: "구로몬 시장" }, {});
+        eq(collide.ok, false, "다른 일정과 같은 이름은 거절");
+        var selfName = calc.applyStopEdit({}, "osaka", "food", 0, { t: "10:00", n: "신세카이 쿠시카쓰" }, {});
+        eq(selfName.ok, true, "자기 이름은 그대로 둘 수 있다");
+
+        var hidden = calc.hideStop({}, "osaka", "food", 0);
+        var hiddenView = calc.courseStopView("osaka", "food", { stopHidden: hidden });
+        eq(hiddenView.length, 2, "숨기면 2개");
+        eq(hiddenView[0].n, "구로몬 시장", "다음 일정이 올라온다");
+        eq(hiddenView[0].key, "osaka|food|1", "열쇠는 원래 번호 유지");
+        eq(calc.courseStopView("osaka", "food", { stopHidden: calc.unhideStop(hidden, "osaka", "food", 0) }).length, 3, "되돌리면 3개");
+      }
+    },
+    {
+      name: "[코스] 직접 만든 일정은 코스별로 저장되고 기본으로 되돌릴 수 있다",
+      run: function (calc) {
+        var map = calc.addCustomStop({}, "osaka", "food", { t: "12:00", n: "타코야키" }, { seed: "b1" }).map;
+        map = calc.addCustomStop(map, "osaka", "night", { t: "23:00", n: "야식" }, { seed: "b2" }).map;
+        map = calc.addCustomStop(map, "tokyo", "food", { t: "08:00", n: "아침" }, { seed: "b3" }).map;
+        eq(Object.keys(map).length, 3, "코스마다 따로 저장");
+        eq(calc.courseStopView("osaka", "food", { customStops: map }).length, 4, "오사카 맛집 4개");
+        eq(calc.courseStopView("osaka", "night", { customStops: map }).length, 3, "오사카 야경 2+1");
+        eq(calc.courseStopView("kyoto", "food", { customStops: map }).length, 3, "다른 도시는 그대로");
+
+        var edits = calc.applyStopEdit({}, "osaka", "food", 0, { t: "10:30", n: "신세카이 쿠시카쓰" }, {}).map;
+        var hidden = calc.hideStop({}, "osaka", "food", 1);
+        eq(calc.courseHasCustom("osaka", "food", { customStops: map, stopEdits: edits, stopHidden: hidden }), true, "흔적 있음");
+        eq(calc.courseHasCustom("kyoto", "food", { customStops: map }), false, "교토는 흔적 없음");
+
+        var reset = calc.resetCourseStops({ city: "osaka", style: "food", customStops: map, stopEdits: edits, stopHidden: hidden });
+        eq(reset.changed, true, "바뀜");
+        eq(calc.courseStopView("osaka", "food", reset).length, 3, "기본 3개로");
+        eq(calc.courseStopView("osaka", "night", reset).length, 3, "다른 코스는 그대로");
+        eq(calc.resetCourseStops({ city: "kyoto", style: "food", customStops: reset.customStops }).changed, false, "바꿀 게 없으면 false");
+      }
+    },
+    {
+      name: "[코스] 일정이 장부·백업에 함께 저장된다",
+      run: function (calc) {
+        var store = calc.normalizeStore({
+          version: 2,
+          trips: [
+            {
+              id: "t1",
+              name: "오사카",
+              course: { city: "osaka", style: "food", cityPicked: true, open: "japan" },
+              customStops: { "osaka|food": [{ id: "s1", t: "12:00", n: "타코야키", d: "간식" }] },
+              stopEdits: { "osaka|food|0": { t: "10:30", n: "신세카이 쿠시카쓰", d: "오픈런" } },
+              stopHidden: { "osaka|food|2": true },
+              stops: { "osaka|food|0": true, "osaka|food|cs:s1": true }
+            }
+          ]
+        });
+        var trip = store.trips[0];
+        eq(trip.course.open, "japan", "펼친 나라 저장");
+        eq(trip.customStops["osaka|food"][0].n, "타코야키", "내 일정 저장");
+        eq(trip.stopEdits["osaka|food|0"].d, "오픈런", "수정 저장");
+        eq(trip.stopHidden["osaka|food|2"], true, "숨김 저장");
+
+        var view = calc.courseStopView(trip.course.city, trip.course.style, trip);
+        eq(view.length, 3, "수정·숨김·추가 반영(3-1+1)");
+        eq(view[0].d, "오픈런", "수정 반영");
+        eq(view[1].n, "타코야키", "내 일정 반영");
+        eq(view[1].key, "osaka|food|cs:s1", "내 일정 열쇠");
+
+        var backup = calc.parseBackup(calc.buildBackup(store, { now: 1797152400000 }));
+        eq(backup.ok, true, "백업 읽기");
+        var back = backup.store.trips[0];
+        eq(back.course.open, "japan", "백업 왕복 펼침");
+        eq(back.customStops["osaka|food"][0].n, "타코야키", "백업 왕복 내 일정");
+        eq(back.stopEdits["osaka|food|0"].t, "10:30", "백업 왕복 수정");
+        eq(back.stopHidden["osaka|food|2"], true, "백업 왕복 숨김");
+
+        var messy = calc.makeTrip({
+          legacy: {
+            customStops: { "osaka|food": [{ id: "x!", n: "  타코야키 " }, { n: "타코야키" }, { n: "가".repeat(calc.STOP_NAME_MAX + 1) }, { n: "커피" }], "atlantis|food": [{ n: "무시" }] },
+            stopEdits: { "osaka|food|0": { t: "99:99", n: "" }, "osaka|food|9": { n: "없음" }, "bad|food|0": { n: "x" } },
+            stopHidden: { "osaka|food|1": true, "osaka|food|junk": true }
+          }
+        });
+        eq(messy.customStops["osaka|food"].length, 2, "중복·초장문은 버린다");
+        eq(messy.customStops["atlantis|food"], undefined, "없는 도시는 버린다");
+        eq(messy.customStops["osaka|food"][0].n, "타코야키", "공백 정리");
+        eq(Object.keys(messy.stopEdits).length, 0, "잘못된 수정값은 버린다");
+        eq(Object.keys(messy.stopHidden).length, 2, "숨김은 그대로");
+      }
     }
   ];
 

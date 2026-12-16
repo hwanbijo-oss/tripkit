@@ -199,7 +199,10 @@
     stops: {},
     checks: {},
     customChecks: [],
-    course: { city: "", style: "", cityPicked: false },
+    customStops: {},
+    stopEdits: {},
+    stopHidden: {},
+    course: { city: "", style: "", cityPicked: false, open: "" },
     duty: 0,
     dutyLimit: Calc.DUTY_LIMIT_USD,
     preset: "",
@@ -217,6 +220,9 @@
     state.stops = trip.stops;
     state.checks = trip.checks;
     state.customChecks = trip.customChecks;
+    state.customStops = trip.customStops;
+    state.stopEdits = trip.stopEdits;
+    state.stopHidden = trip.stopHidden;
     state.course = trip.course;
     state.duty = trip.duty;
     state.dutyLimit = trip.dutyLimit;
@@ -234,6 +240,9 @@
     trip.stops = state.stops;
     trip.checks = state.checks;
     trip.customChecks = state.customChecks;
+    trip.customStops = state.customStops;
+    trip.stopEdits = state.stopEdits;
+    trip.stopHidden = state.stopHidden;
     trip.course = state.course;
     trip.duty = state.duty;
     trip.dutyLimit = state.dutyLimit;
@@ -459,6 +468,7 @@
       if (!state.course.cityPicked) {
         if (state.course.city !== targetCity.id) courseNote = " · 30초 코스는 " + targetCity.name;
         state.course.city = targetCity.id;
+        state.course.open = targetCity.preset;
       } else {
         var pickedCity = Calc.cityById(state.course.city);
         if (!pickedCity || pickedCity.preset !== preset.id) {
@@ -466,6 +476,7 @@
         }
       }
     }
+    editingStopKey = "";
 
     saveLedger();
     renderPresets();
@@ -1582,29 +1593,47 @@
   }
 
   /* ---------------- 코스 ---------------- */
+  /* 일정을 고치는 중인 열쇠 — 저장하지 않고 화면 상태로만 둔다. */
+  var editingStopKey = "";
+
   function normalizeTripUI() {
     if (!state.members.length) state.members = DEFAULT_MEMBERS.slice();
-    if (!state.course || typeof state.course !== "object") state.course = { city: "", style: "", cityPicked: false };
-    if (typeof state.course.cityPicked !== "boolean") state.course.cityPicked = false;
-    if (!Calc.isPreset(state.preset)) state.preset = "";
+    if (!state.course || typeof state.course !== "object") state.course = { city: "", style: "", cityPicked: false, open: "" };
+    /* 코스는 도시·스타일·펼친 나라를 한 번에 정리한다. */
+    state.course = Calc.normalizeCourse(state.course);
     if (!Calc.cityById(state.course.city)) {
       state.course.city = Calc.presetCity(state.preset) || "matsuyama";
-    }
-    if (
-      !STYLES.some(function (s) {
-        return s.id === state.course.style;
-      })
-    ) {
-      state.course.style = "food";
+      /* 저장된 도시가 없었으면 그 도시가 속한 나라를 펼쳐 둔다. */
+      var fallbackCity = Calc.cityById(state.course.city);
+      if (fallbackCity && !state.course.open) state.course.open = fallbackCity.preset;
     }
     if (!(state.dutyLimit > 0)) state.dutyLimit = Calc.DUTY_LIMIT_USD;
+    if (!Calc.isPreset(state.preset)) state.preset = "";
     state.checks = state.checks && typeof state.checks === "object" ? state.checks : {};
     state.customChecks = Calc.normalizeCustomChecks(state.customChecks);
+    state.customStops = Calc.normalizeCustomStops(state.customStops);
+    state.stopEdits = Calc.normalizeStopEdits(state.stopEdits);
+    state.stopHidden = Calc.normalizeFlagMap(state.stopHidden);
     state.rates = Calc.sanitizeRates(state.rates);
   }
 
-  function stopKey(city, style, index) {
-    return city + "|" + style + "|" + index;
+  /** 코스 도시를 고른다 — 고른 도시가 속한 나라가 펼쳐진다. */
+  function selectCourseCity(id) {
+    var info = Calc.cityById(id);
+    if (!info) return;
+    state.course.city = info.id;
+    state.course.cityPicked = true;
+    state.course.open = info.preset;
+    editingStopKey = "";
+  }
+
+  /** 나라 묶음 하나만 펼치는 아코디언 — 펼친 것을 다시 누르면 모두 접힌다. */
+  function toggleCourseGroup(presetId) {
+    state.course.open = state.course.open === presetId ? "" : presetId;
+    editingStopKey = "";
+    saveLedger();
+    renderCourseChips();
+    renderCourse();
   }
 
   /* 여행지 프리셋과 코스 도시가 다른 지역이면 한 번에 맞출 수 있게 안내한다. */
@@ -1627,8 +1656,7 @@
     btn.hidden = false;
     btn.textContent = targetCity.name + "로 맞추기";
     btn.onclick = function () {
-      state.course.city = targetCity.id;
-      state.course.cityPicked = true;
+      selectCourseCity(targetCity.id);
       saveLedger();
       renderCourseChips();
       renderCourse();
@@ -1641,26 +1669,46 @@
     var cityBox = $("cityChips");
     cityBox.textContent = "";
 
-    /* 프리셋 순서를 따르되, 지금 고른 여행지 묶음을 맨 앞에 보여 준다. */
     var groups = Calc.courseGroups();
+    if (!Calc.hasCourseGroup(state.course.open)) state.course.open = "";
+    var current = Calc.cityById(state.course.city);
+
+    /* 펼친 나라를 맨 앞에 두어, 모바일에서 아래로 길게 내리지 않아도 되게 한다. */
     groups.sort(function (a, b) {
-      var ap = a.preset.id === state.preset ? 0 : 1;
-      var bp = b.preset.id === state.preset ? 0 : 1;
-      return ap - bp;
+      var ao = a.preset.id === state.course.open ? 0 : 1;
+      var bo = b.preset.id === state.course.open ? 0 : 1;
+      return ao - bo;
     });
 
     groups.forEach(function (group) {
-      var wrap = el("div", "city-group" + (group.preset.id === state.preset ? " city-group-on" : ""));
-      wrap.appendChild(el("span", "city-group-label", group.preset.name));
-      var row = el("div", "chips");
+      var isOpen = group.preset.id === state.course.open;
+      var wrap = el("div", "city-group" + (group.preset.id === state.preset ? " city-group-on" : "") + (isOpen ? " city-group-open" : ""));
+
+      var head = el("button", "city-group-head");
+      head.type = "button";
+      head.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      head.appendChild(el("span", "city-group-label", group.preset.name));
+      head.appendChild(el("span", "city-group-count", group.cities.length + "곳"));
+      if (!isOpen && current && current.preset === group.preset.id) {
+        head.appendChild(el("span", "city-group-now", current.flag + " " + current.name));
+      }
+      head.appendChild(el("span", "city-group-caret", "▾"));
+      head.addEventListener("click", function () {
+        toggleCourseGroup(group.preset.id);
+      });
+      wrap.appendChild(head);
+
+      var row = el("div", "chips city-group-cities");
+      row.id = "cityRow-" + group.preset.id;
+      row.hidden = !isOpen;
+      head.setAttribute("aria-controls", row.id);
       group.cities.forEach(function (city) {
         var btn = el("button", "chip", city.flag + " " + city.name);
         btn.type = "button";
         btn.setAttribute("aria-pressed", city.id === state.course.city ? "true" : "false");
         btn.classList.toggle("active", city.id === state.course.city);
         btn.addEventListener("click", function () {
-          state.course.city = city.id;
-          state.course.cityPicked = true;
+          selectCourseCity(city.id);
           saveLedger();
           renderCourseChips();
           renderCourse();
@@ -1680,6 +1728,7 @@
       btn.classList.toggle("active", style.id === state.course.style);
       btn.addEventListener("click", function () {
         state.course.style = style.id;
+        editingStopKey = "";
         saveLedger();
         renderCourseChips();
         renderCourse();
@@ -1690,9 +1739,72 @@
     renderCoursePresetNote();
   }
 
+  /* 일정 한 줄을 고치는 입력 칸 (장소·시간·메모 + 저장/취소). */
+  function stopEditor(stop) {
+    var li = document.createElement("li");
+    li.className = "stop-item stop-editing";
+
+    var form = el("form", "stop-edit");
+    form.setAttribute("novalidate", "");
+
+    var top = el("div", "stop-edit-row");
+    var time = document.createElement("input");
+    time.type = "time";
+    time.className = "input stop-edit-time";
+    time.value = stop.t || "";
+    time.setAttribute("aria-label", "시간");
+    var name = document.createElement("input");
+    name.type = "text";
+    name.className = "input";
+    name.maxLength = Calc.STOP_NAME_MAX;
+    name.value = stop.n;
+    name.placeholder = "장소";
+    name.setAttribute("aria-label", "장소");
+    name.enterKeyHint = "next";
+    top.appendChild(time);
+    top.appendChild(name);
+
+    var desc = document.createElement("input");
+    desc.type = "text";
+    desc.className = "input";
+    desc.maxLength = Calc.STOP_DESC_MAX;
+    desc.value = stop.d || "";
+    desc.placeholder = "메모 (선택)";
+    desc.setAttribute("aria-label", "메모");
+    desc.enterKeyHint = "done";
+
+    var acts = el("div", "stop-edit-acts");
+    var save = el("button", "btn primary sm", "저장");
+    save.type = "submit";
+    var cancel = el("button", "btn ghost sm", "취소");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () {
+      editingStopKey = "";
+      renderCourse();
+    });
+    acts.appendChild(save);
+    acts.appendChild(cancel);
+
+    form.appendChild(top);
+    form.appendChild(desc);
+    form.appendChild(acts);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      saveStopEdit(stop, name, { t: time.value, n: name.value, d: desc.value });
+    });
+
+    li.appendChild(form);
+    return li;
+  }
+
   function renderCourse() {
     var city = Calc.cityById(state.course.city) || CITIES[0];
-    var stops = Calc.courseStops(city.id, state.course.style);
+    var styleId = state.course.style;
+    var stops = Calc.courseStopView(city.id, styleId, {
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden
+    });
     var doneMap = state.stops || {};
     if (!doneMap || typeof doneMap !== "object") doneMap = {};
 
@@ -1703,10 +1815,15 @@
     list.textContent = "";
     var done = 0;
 
-    stops.forEach(function (stop, index) {
-      var key = stopKey(city.id, state.course.style, index);
+    stops.forEach(function (stop) {
+      var key = stop.key;
       var isDone = doneMap[key] === true;
       if (isDone) done += 1;
+
+      if (editingStopKey === key) {
+        list.appendChild(stopEditor(stop));
+        return;
+      }
 
       var li = document.createElement("li");
       li.className = "stop-item" + (isDone ? " stop-done" : "");
@@ -1715,10 +1832,11 @@
       toggle.type = "button";
       toggle.setAttribute("aria-pressed", isDone ? "true" : "false");
       toggle.setAttribute("aria-label", stop.n + (isDone ? " 방문 완료, 누르면 해제" : " 방문 체크"));
-      toggle.appendChild(el("span", "stop-time", stop.t));
+      toggle.appendChild(el("span", "stop-time", stop.t || "미정"));
       var body = el("span", "stop-body");
       body.appendChild(el("span", "stop-name", stop.n));
-      body.appendChild(el("span", "stop-desc", stop.d));
+      if (stop.d) body.appendChild(el("span", "stop-desc", stop.d));
+      if (stop.kind === "custom") body.appendChild(el("span", "stop-tag", "내 일정"));
       toggle.appendChild(body);
       toggle.addEventListener("click", function () {
         if (!tapAllowed("stop:" + key)) return;
@@ -1728,6 +1846,24 @@
         renderCourse();
       });
       li.appendChild(toggle);
+
+      var edit = el("button", "stop-act", "✎");
+      edit.type = "button";
+      edit.setAttribute("aria-label", stop.n + " 일정 수정");
+      edit.addEventListener("click", function () {
+        editingStopKey = key;
+        renderCourse();
+      });
+      li.appendChild(edit);
+
+      var del = el("button", "stop-act stop-del", "✕");
+      del.type = "button";
+      del.setAttribute("aria-label", stop.n + " 일정 삭제");
+      del.addEventListener("click", function () {
+        if (!tapAllowed("stopdel:" + key)) return;
+        deleteStop(stop, city);
+      });
+      li.appendChild(del);
 
       var map = el("a", "stop-map", "지도");
       map.href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(city.name + " " + stop.n);
@@ -1741,6 +1877,165 @@
 
     $("courseProgress").textContent = done + " / " + stops.length;
     $("courseBar").style.width = stops.length ? Math.round((done / stops.length) * 100) + "%" : "0%";
+
+    var reset = $("courseReset");
+    if (reset) {
+      reset.hidden = !Calc.courseHasCustom(city.id, styleId, {
+        customStops: state.customStops,
+        stopEdits: state.stopEdits,
+        stopHidden: state.stopHidden
+      });
+    }
+    var empty = $("courseEmpty");
+    if (empty) empty.hidden = stops.length > 0;
+  }
+
+  function saveStopEdit(stop, nameInput, input) {
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var styleId = state.course.style;
+    var opts = { customStops: state.customStops, stopEdits: state.stopEdits, stopHidden: state.stopHidden };
+    var result;
+    if (stop.kind === "custom") {
+      result = Calc.updateCustomStop(state.customStops, city.id, styleId, stop.id, input, opts);
+    } else {
+      result = Calc.applyStopEdit(state.stopEdits, city.id, styleId, stop.index, input, opts);
+    }
+    if (!result.ok) {
+      flagField(nameInput, result.error);
+      return;
+    }
+    if (stop.kind === "custom") state.customStops = result.map;
+    else state.stopEdits = result.map;
+    editingStopKey = "";
+    saveLedger();
+    renderCourse();
+    toast("일정을 고쳤어요");
+  }
+
+  /** 일정을 지운다. 기본 일정은 숨기고, 내가 추가한 일정은 목록에서 빼고 되돌릴 수 있게 한다. */
+  function deleteStop(stop, city) {
+    var styleId = state.course.style;
+    var wasDone = state.stops[stop.key] === true;
+    var tripId = currentTrip().id;
+    var key = stop.key;
+
+    if (stop.kind === "custom") {
+      var removed = Calc.removeCustomStop(state.customStops, city.id, styleId, stop.id);
+      if (!removed.item) return;
+      state.customStops = removed.map;
+      delete state.stops[key];
+      saveLedger();
+      renderCourse();
+      toast("‘" + stop.n + "’ 일정을 지웠어요", {
+        actionLabel: "되돌리기",
+        duration: 6000,
+        action: function () {
+          if (currentTrip().id !== tripId) return;
+          state.customStops = Calc.restoreCustomStop(state.customStops, city.id, styleId, removed.item, removed.index);
+          if (wasDone) state.stops[key] = true;
+          saveLedger();
+          renderCourse();
+          toast("일정을 되돌렸어요");
+        }
+      });
+      return;
+    }
+
+    state.stopHidden = Calc.hideStop(state.stopHidden, city.id, styleId, stop.index);
+    delete state.stops[key];
+    saveLedger();
+    renderCourse();
+    toast("‘" + stop.n + "’ 기본 일정을 뺐어요", {
+      actionLabel: "되돌리기",
+      duration: 6000,
+      action: function () {
+        if (currentTrip().id !== tripId) return;
+        state.stopHidden = Calc.unhideStop(state.stopHidden, city.id, styleId, stop.index);
+        if (wasDone) state.stops[key] = true;
+        saveLedger();
+        renderCourse();
+        toast("일정을 되돌렸어요");
+      }
+    });
+  }
+
+  /** 내 일정 추가 칸의 값을 읽어 한 줄 더한다. */
+  function addStopFromForm() {
+    var timeInput = $("stopTime");
+    var nameInput = $("stopName");
+    var descInput = $("stopDesc");
+    if (!nameInput) return;
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var result = Calc.addCustomStop(state.customStops, city.id, state.course.style, {
+      t: timeInput ? timeInput.value : "",
+      n: nameInput.value,
+      d: descInput ? descInput.value : ""
+    }, { stopEdits: state.stopEdits, stopHidden: state.stopHidden });
+    if (!result.ok) {
+      flagField(nameInput, result.error);
+      return;
+    }
+    state.customStops = result.map;
+    nameInput.value = "";
+    if (timeInput) timeInput.value = "";
+    if (descInput) descInput.value = "";
+    saveLedger();
+    renderCourse();
+    toast("‘" + result.item.n + "’ 일정을 추가했어요");
+  }
+
+  /** 이 코스만 기본 일정으로 되돌린다 (직접 추가·수정·숨김 모두 지우고 되돌리기 제공). */
+  function resetCourseStops() {
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var styleId = state.course.style;
+    var tripId = currentTrip().id;
+    var before = {
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden
+    };
+    var result = Calc.resetCourseStops({
+      city: city.id,
+      style: styleId,
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden
+    });
+    if (!result.changed) {
+      toast("이 코스는 기본 일정 그대로예요.");
+      return;
+    }
+    state.customStops = result.customStops;
+    state.stopEdits = result.stopEdits;
+    state.stopHidden = result.stopHidden;
+    editingStopKey = "";
+    saveLedger();
+    renderCourse();
+    toast(city.name + " 코스를 기본 일정으로 되돌렸어요", {
+      actionLabel: "되돌리기",
+      duration: 6000,
+      action: function () {
+        if (currentTrip().id !== tripId) return;
+        state.customStops = before.customStops;
+        state.stopEdits = before.stopEdits;
+        state.stopHidden = before.stopHidden;
+        saveLedger();
+        renderCourse();
+        toast("내 일정을 되돌렸어요");
+      }
+    });
+  }
+
+  function setupCourse() {
+    var form = $("stopForm");
+    if (form) {
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        addStopFromForm();
+      });
+    }
+    var reset = $("courseReset");
+    if (reset) reset.addEventListener("click", resetCourseStops);
   }
 
   /* ---------------- 수하물 ---------------- */
@@ -2068,6 +2363,7 @@
     setupExpenses();
     setupBackup();
     setupRates();
+    setupCourse();
     setupDuty();
     setupChecks();
     setupNetwork();

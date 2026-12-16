@@ -510,6 +510,464 @@
     return groups;
   }
 
+  /** 이 나라 묶음이 코스에 있는지 (접었다 펼 때 잘못된 값 방어). */
+  function hasCourseGroup(presetId) {
+    if (typeof presetId !== "string" || !presetId) return false;
+    for (var i = 0; i < COURSE_CITIES.length; i += 1) {
+      if (COURSE_CITIES[i].preset === presetId) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 코스 화면 상태를 안전한 모양으로 정리한다.
+   * open은 지금 펼쳐 둔 나라 묶음(preset id)이고, ""이면 모두 접힌 상태다.
+   * 예전 저장본처럼 open이 없으면 지금 고른 도시가 속한 나라를 펼친다.
+   */
+  function normalizeCourse(raw) {
+    var course = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    var city = typeof course.city === "string" ? course.city : "";
+    if (!cityById(city)) city = "";
+    var style = "";
+    for (var i = 0; i < COURSE_STYLES.length; i += 1) {
+      if (COURSE_STYLES[i].id === course.style) style = COURSE_STYLES[i].id;
+    }
+    if (!style) style = COURSE_STYLES[0].id;
+
+    var open = typeof course.open === "string" ? course.open : null;
+    if (open && !hasCourseGroup(open)) open = null;
+    if (open === null) {
+      var picked = cityById(city);
+      open = picked ? picked.preset : "";
+    }
+    return { city: city, style: style, cityPicked: course.cityPicked === true, open: open };
+  }
+
+  /* ---------------- 30초 코스 — 일정 직접 추가·수정 ---------------- */
+  var STOP_NAME_MAX = 40;
+  var STOP_DESC_MAX = 60;
+  var MAX_CUSTOM_STOPS = 12;
+
+  /** 한 코스(도시+스타일)를 가리키는 열쇠. */
+  function courseKey(cityId, styleId) {
+    return String(cityId) + "|" + String(styleId);
+  }
+
+  /** 기본 일정 하나의 열쇠 — 예전 버전 체크 표시(city|style|index)와 같은 모양을 유지한다. */
+  function stopBaseKey(cityId, styleId, index) {
+    return courseKey(cityId, styleId) + "|" + String(index);
+  }
+
+  /** 직접 추가한 일정의 열쇠 — 기본 일정 번호와 겹치지 않게 cs:를 붙인다. */
+  function customStopKey(cityId, styleId, id) {
+    return courseKey(cityId, styleId) + "|cs:" + String(id);
+  }
+
+  function cleanStopText(value) {
+    return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  }
+
+  /** 같은 장소인지 비교할 때 쓰는 열쇠 — 앞뒤 공백·연속 공백·대소문자를 가린다. */
+  function stopNameKey(text) {
+    return cleanStopText(text).toLowerCase();
+  }
+
+  /** "09:00"·"9:05" 같은 시간을 "09:00" 꼴로 맞춘다. 빈 값은 "", 잘못된 값은 null. */
+  function normalizeStopTime(value) {
+    if (value === undefined || value === null) return "";
+    if (typeof value !== "string") return null;
+    var text = value.trim();
+    if (!text) return "";
+    var match = /^(\d{1,2}):(\d{2})$/.exec(text);
+    if (!match) return null;
+    var hh = Number(match[1]);
+    var mm = Number(match[2]);
+    if (!isFinite(hh) || !isFinite(mm) || hh > 23 || mm > 59) return null;
+    return (hh < 10 ? "0" + hh : String(hh)) + ":" + (mm < 10 ? "0" + mm : String(mm));
+  }
+
+  /** 일정 칸(시간·장소·메모)을 살핀다. existingNames에는 같은 코스의 다른 일정 이름을 넘긴다. */
+  function validateStopInput(input, existingNames) {
+    var raw = input && typeof input === "object" ? input : {};
+    var time = normalizeStopTime(raw.t === undefined ? "" : raw.t);
+    if (time === null) return { ok: false, error: "시간은 00:00~23:59 사이로 적어 주세요." };
+    var name = cleanStopText(raw.n);
+    if (!name) return { ok: false, error: "장소 이름을 적어 주세요." };
+    if (name.length > STOP_NAME_MAX) {
+      return { ok: false, error: "장소는 " + STOP_NAME_MAX + "자까지 적을 수 있어요." };
+    }
+    var desc = cleanStopText(raw.d);
+    if (desc.length > STOP_DESC_MAX) {
+      return { ok: false, error: "메모는 " + STOP_DESC_MAX + "자까지 적을 수 있어요." };
+    }
+    var key = stopNameKey(name);
+    var names = Array.isArray(existingNames) ? existingNames : [];
+    for (var i = 0; i < names.length; i += 1) {
+      if (typeof names[i] === "string" && stopNameKey(names[i]) === key) {
+        return { ok: false, error: "이미 코스에 있는 장소예요." };
+      }
+    }
+    return { ok: true, value: { t: time, n: name, d: desc }, error: "" };
+  }
+
+  /** 저장된 직접 추가 일정을 안전한 모양으로 정리한다. (빈 값·초장문·중복 도시는 버린다) */
+  function normalizeCustomStops(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (key) {
+      var parts = key.split("|");
+      if (parts.length !== 2) return;
+      if (!cityById(parts[0])) return;
+      var styleOk = COURSE_STYLES.some(function (style) {
+        return style.id === parts[1];
+      });
+      if (!styleOk) return;
+      var list = raw[key];
+      if (!Array.isArray(list)) return;
+      var clean = [];
+      var seenNames = Object.create(null);
+      var seenIds = Object.create(null);
+      list.forEach(function (item) {
+        if (clean.length >= MAX_CUSTOM_STOPS) return;
+        if (!item || typeof item !== "object" || Array.isArray(item)) return;
+        var name = cleanStopText(item.n);
+        if (!name || name.length > STOP_NAME_MAX) return;
+        var nameKey = stopNameKey(name);
+        if (seenNames[nameKey]) return;
+        var time = normalizeStopTime(item.t);
+        if (time === null) time = "";
+        var desc = cleanStopText(item.d);
+        if (desc.length > STOP_DESC_MAX) desc = desc.slice(0, STOP_DESC_MAX).trim();
+        var id = typeof item.id === "string" && /^s[a-z0-9-]{1,14}$/.test(item.id) ? item.id : "";
+        if (!id || seenIds[id]) id = makeCustomStopId(clean);
+        seenNames[nameKey] = true;
+        seenIds[id] = true;
+        clean.push({ id: id, t: time, n: name, d: desc });
+      });
+      if (clean.length) out[key] = clean;
+    });
+    return out;
+  }
+
+  /** 저장된 기본 일정 수정값(stopEdits)을 안전한 모양으로 정리한다. 기본값과 같으면 저장하지 않는다. */
+  function normalizeStopEdits(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (key) {
+      var parts = key.split("|");
+      if (parts.length !== 3) return;
+      if (!cityById(parts[0])) return;
+      var styleOk = COURSE_STYLES.some(function (style) {
+        return style.id === parts[1];
+      });
+      if (!styleOk) return;
+      if (!/^\d{1,2}$/.test(parts[2])) return;
+      var base = courseStops(parts[0], parts[1])[Number(parts[2])];
+      if (!base) return;
+      var patch = raw[key];
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) return;
+
+      var name = cleanStopText(patch.n) || base.n;
+      if (name.length > STOP_NAME_MAX) name = base.n;
+      var time = patch.t === undefined ? base.t : normalizeStopTime(patch.t);
+      if (time === null) time = base.t;
+      var desc = patch.d === undefined ? base.d : cleanStopText(patch.d);
+      if (desc.length > STOP_DESC_MAX) desc = base.d;
+      if (name === base.n && time === base.t && desc === base.d) return;
+      out[key] = { t: time, n: name, d: desc };
+    });
+    return out;
+  }
+
+  /** 직접 추가 일정에 쓸 id — 같은 목록에 이미 있으면 뒤에 번호를 붙인다. */
+  function makeCustomStopId(existing, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var seed =
+      typeof opts.seed === "string" && opts.seed
+        ? opts.seed
+        : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    var base = ("s" + seed.replace(/[^a-z0-9]/gi, "").toLowerCase()).slice(0, 12);
+    if (base.length < 2) base = "s" + Date.now().toString(36).slice(-6);
+    var taken = Object.create(null);
+    (Array.isArray(existing) ? existing : []).forEach(function (item) {
+      if (item && typeof item.id === "string") taken[item.id] = true;
+    });
+    var id = base;
+    var n = 2;
+    while (taken[id]) {
+      id = base + "-" + n;
+      n += 1;
+    }
+    return id;
+  }
+
+  /** 시간이 이른 순으로 정렬한다. 시간이 없는 일정은 맨 뒤로, 같은 시간은 원래 차례대로. */
+  function sortCourseStops(list) {
+    return (Array.isArray(list) ? list : [])
+      .map(function (item, index) {
+        return { item: item, index: index };
+      })
+      .sort(function (a, b) {
+        var at = typeof a.item.t === "string" ? a.item.t : "";
+        var bt = typeof b.item.t === "string" ? b.item.t : "";
+        if (!at && !bt) return a.index - b.index;
+        if (!at) return 1;
+        if (!bt) return -1;
+        if (at !== bt) return at < bt ? -1 : 1;
+        return a.index - b.index;
+      })
+      .map(function (row) {
+        return row.item;
+      });
+  }
+
+  /**
+   * 코스 화면에 그릴 일정 목록 (순수 함수).
+   * 기본 일정에 수정(stopEdits)·숨김(stopHidden)을 반영하고 직접 추가한 일정을 더해 시간 순으로 돌려준다.
+   * key는 방문 체크를 저장하는 열쇠라서, 기본 일정은 예전 저장본과 같은 모양을 유지한다.
+   */
+  function courseStopView(cityId, styleId, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var edits = normalizeStopEdits(opts.stopEdits);
+    var hidden = normalizeFlagMap(opts.stopHidden);
+    var custom = normalizeCustomStops(opts.customStops);
+    var out = [];
+
+    courseStops(cityId, styleId).forEach(function (stop, index) {
+      var key = stopBaseKey(cityId, styleId, index);
+      if (hidden[key] === true) return;
+      var patch = edits[key];
+      out.push({
+        key: key,
+        kind: "builtin",
+        index: index,
+        id: "",
+        t: patch ? patch.t : stop.t,
+        n: patch ? patch.n : stop.n,
+        d: patch ? patch.d : stop.d
+      });
+    });
+
+    var added = custom[courseKey(cityId, styleId)] || [];
+    added.forEach(function (item) {
+      out.push({
+        key: customStopKey(cityId, styleId, item.id),
+        kind: "custom",
+        index: -1,
+        id: item.id,
+        t: item.t,
+        n: item.n,
+        d: item.d
+      });
+    });
+
+    return sortCourseStops(out);
+  }
+
+  /** 같은 코스에서 이미 쓰는 장소 이름 (exceptKey에 넘긴 일정은 뺀다). */
+  function courseStopNames(cityId, styleId, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    return courseStopView(cityId, styleId, opts)
+      .filter(function (item) {
+        return !opts.exceptKey || item.key !== opts.exceptKey;
+      })
+      .map(function (item) {
+        return item.n;
+      });
+  }
+
+  function copyStopMap(map) {
+    var next = {};
+    Object.keys(map || {}).forEach(function (key) {
+      next[key] = map[key];
+    });
+    return next;
+  }
+
+  /** 일정을 하나 더한다. { ok, item, map, error } */
+  function addCustomStop(customStops, cityId, styleId, input, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var current = normalizeCustomStops(customStops);
+    if (!cityById(cityId)) return { ok: false, error: "코스 도시를 먼저 골라 주세요.", map: current, item: null };
+    var key = courseKey(cityId, styleId);
+    var list = current[key] || [];
+    if (list.length >= MAX_CUSTOM_STOPS) {
+      return {
+        ok: false,
+        error: "직접 추가는 한 코스에 " + MAX_CUSTOM_STOPS + "개까지 할 수 있어요.",
+        map: current,
+        item: null
+      };
+    }
+    var names = courseStopNames(cityId, styleId, {
+      customStops: current,
+      stopEdits: opts.stopEdits,
+      stopHidden: opts.stopHidden
+    });
+    var check = validateStopInput(input, names);
+    if (!check.ok) return { ok: false, error: check.error, map: current, item: null };
+
+    var item = { id: makeCustomStopId(list, opts), t: check.value.t, n: check.value.n, d: check.value.d };
+    var next = copyStopMap(current);
+    next[key] = list.concat([item]);
+    return { ok: true, item: item, map: next, error: "" };
+  }
+
+  /** 직접 추가한 일정을 고친다. { ok, item, map, error } */
+  function updateCustomStop(customStops, cityId, styleId, id, input, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var current = normalizeCustomStops(customStops);
+    var key = courseKey(cityId, styleId);
+    var list = current[key] || [];
+    var at = -1;
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === id) at = i;
+    }
+    if (at === -1) return { ok: false, error: "고칠 일정을 찾지 못했어요.", map: current, item: null };
+
+    var names = courseStopNames(cityId, styleId, {
+      customStops: current,
+      stopEdits: opts.stopEdits,
+      stopHidden: opts.stopHidden,
+      exceptKey: customStopKey(cityId, styleId, id)
+    });
+    var check = validateStopInput(input, names);
+    if (!check.ok) return { ok: false, error: check.error, map: current, item: null };
+
+    var item = { id: id, t: check.value.t, n: check.value.n, d: check.value.d };
+    var nextList = list.slice();
+    nextList[at] = item;
+    var next = copyStopMap(current);
+    next[key] = nextList;
+    return { ok: true, item: item, map: next, error: "" };
+  }
+
+  /** 직접 추가한 일정을 지운다. { map, item, index } — 되돌릴 때 index를 쓴다. */
+  function removeCustomStop(customStops, cityId, styleId, id) {
+    var current = normalizeCustomStops(customStops);
+    var key = courseKey(cityId, styleId);
+    var list = current[key] || [];
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === id) {
+        var next = copyStopMap(current);
+        var rest = list.slice(0, i).concat(list.slice(i + 1));
+        if (rest.length) next[key] = rest;
+        else delete next[key];
+        return { map: next, item: list[i], index: i };
+      }
+    }
+    return { map: current, item: null, index: -1 };
+  }
+
+  /** 지운 일정을 원래 자리에 되돌린다. 이미 같은 일정이 있으면 그대로 둔다. */
+  function restoreCustomStop(customStops, cityId, styleId, item, index) {
+    var current = normalizeCustomStops(customStops);
+    if (!item || typeof item !== "object") return current;
+    var key = courseKey(cityId, styleId);
+    var list = current[key] || [];
+    if (list.length >= MAX_CUSTOM_STOPS) return current;
+    var seen = Object.create(null);
+    list.forEach(function (row) {
+      seen[stopNameKey(row.n)] = true;
+    });
+    var name = cleanStopText(item.n);
+    if (!name || name.length > STOP_NAME_MAX || seen[stopNameKey(name)]) return current;
+    var time = normalizeStopTime(item.t);
+    if (time === null) time = "";
+    var desc = cleanStopText(item.d);
+    if (desc.length > STOP_DESC_MAX) desc = desc.slice(0, STOP_DESC_MAX).trim();
+    var wanted = typeof item.id === "string" && /^s[a-z0-9-]{1,14}$/.test(item.id) ? item.id : "";
+    var idTaken = wanted
+      ? list.some(function (row) {
+          return row.id === wanted;
+        })
+      : false;
+    var id = wanted && !idTaken ? wanted : makeCustomStopId(list, { seed: wanted });
+    var at = typeof index === "number" && index >= 0 && index <= list.length ? Math.floor(index) : list.length;
+    var next = copyStopMap(current);
+    next[key] = list.slice(0, at).concat([{ id: id, t: time, n: name, d: desc }]).concat(list.slice(at));
+    return next;
+  }
+
+  /** 기본 일정 하나를 고친다. 기본값과 같아지면 수정값을 지운다. { ok, map, edit, error } */
+  function applyStopEdit(stopEdits, cityId, styleId, index, input, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var current = normalizeStopEdits(stopEdits);
+    var base = courseStops(cityId, styleId)[index];
+    if (!base) return { ok: false, error: "고칠 일정을 찾지 못했어요.", map: current, edit: null };
+    var key = stopBaseKey(cityId, styleId, index);
+    var names = courseStopNames(cityId, styleId, {
+      customStops: opts.customStops,
+      stopEdits: current,
+      stopHidden: opts.stopHidden,
+      exceptKey: key
+    });
+    var check = validateStopInput(input, names);
+    if (!check.ok) return { ok: false, error: check.error, map: current, edit: null };
+
+    var edit = { t: check.value.t, n: check.value.n, d: check.value.d };
+    var next = copyStopMap(current);
+    if (edit.t === base.t && edit.n === base.n && edit.d === base.d) delete next[key];
+    else next[key] = edit;
+    return { ok: true, map: next, edit: edit, error: "" };
+  }
+
+  /** 기본 일정 하나를 목록에서 숨긴다(지우기). */
+  function hideStop(stopHidden, cityId, styleId, index) {
+    var current = normalizeFlagMap(stopHidden);
+    var next = copyStopMap(current);
+    next[stopBaseKey(cityId, styleId, index)] = true;
+    return next;
+  }
+
+  /** 숨긴 기본 일정을 다시 보이게 한다. */
+  function unhideStop(stopHidden, cityId, styleId, index) {
+    var next = copyStopMap(normalizeFlagMap(stopHidden));
+    delete next[stopBaseKey(cityId, styleId, index)];
+    return next;
+  }
+
+  /** 이 코스에 직접 만든 흔적(추가·수정·숨김)이 있는지. */
+  function courseHasCustom(cityId, styleId, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var key = courseKey(cityId, styleId);
+    var prefix = key + "|";
+    if ((normalizeCustomStops(opts.customStops)[key] || []).length) return true;
+    var lists = [normalizeStopEdits(opts.stopEdits), normalizeFlagMap(opts.stopHidden)];
+    for (var i = 0; i < lists.length; i += 1) {
+      var keys = Object.keys(lists[i]);
+      for (var j = 0; j < keys.length; j += 1) {
+        if (keys[j].indexOf(prefix) === 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /** 한 코스의 직접 추가·수정·숨김을 모두 지운다(기본 일정으로 되돌리기). { customStops, stopEdits, stopHidden, changed } */
+  function resetCourseStops(options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var key = courseKey(opts.city, opts.style);
+    var prefix = key + "|";
+    var customStops = normalizeCustomStops(opts.customStops);
+    var stopEdits = normalizeStopEdits(opts.stopEdits);
+    var stopHidden = normalizeFlagMap(opts.stopHidden);
+    var changed = false;
+
+    if (customStops[key]) {
+      delete customStops[key];
+      changed = true;
+    }
+    [stopEdits, stopHidden].forEach(function (map) {
+      Object.keys(map).forEach(function (mapKey) {
+        if (mapKey.indexOf(prefix) === 0) {
+          delete map[mapKey];
+          changed = true;
+        }
+      });
+    });
+    return { customStops: customStops, stopEdits: stopEdits, stopHidden: stopHidden, changed: changed };
+  }
+
   /* 숫자 하나만 남는 모양. 지수(1e5)·글자 섞인 값은 여기서 걸러 낸다. */
   var NUMBER_SHAPE = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
   var DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -1627,14 +2085,13 @@
       rateUpdatedAt: "",
       duty: Math.max(0, toNumber(legacy.duty)),
       dutyLimit: DUTY_LIMIT_USD,
-      course: {
-        city: typeof course.city === "string" ? course.city : "",
-        style: typeof course.style === "string" ? course.style : "",
-        cityPicked: course.cityPicked === true
-      },
+      course: normalizeCourse(course),
       stops: normalizeFlagMap(legacy.stops),
       checks: normalizeFlagMap(legacy.checks),
       customChecks: normalizeCustomChecks(legacy.customChecks),
+      customStops: normalizeCustomStops(legacy.customStops),
+      stopEdits: normalizeStopEdits(legacy.stopEdits),
+      stopHidden: normalizeFlagMap(legacy.stopHidden),
       settled: normalizeSettled(legacy.settled)
     };
   }
@@ -1707,6 +2164,30 @@
     courseStops: courseStops,
     presetCity: presetCity,
     courseGroups: courseGroups,
+    hasCourseGroup: hasCourseGroup,
+    normalizeCourse: normalizeCourse,
+    courseKey: courseKey,
+    stopBaseKey: stopBaseKey,
+    customStopKey: customStopKey,
+    STOP_NAME_MAX: STOP_NAME_MAX,
+    STOP_DESC_MAX: STOP_DESC_MAX,
+    MAX_CUSTOM_STOPS: MAX_CUSTOM_STOPS,
+    normalizeStopTime: normalizeStopTime,
+    validateStopInput: validateStopInput,
+    normalizeCustomStops: normalizeCustomStops,
+    normalizeStopEdits: normalizeStopEdits,
+    makeCustomStopId: makeCustomStopId,
+    courseStopView: courseStopView,
+    courseStopNames: courseStopNames,
+    addCustomStop: addCustomStop,
+    updateCustomStop: updateCustomStop,
+    removeCustomStop: removeCustomStop,
+    restoreCustomStop: restoreCustomStop,
+    applyStopEdit: applyStopEdit,
+    hideStop: hideStop,
+    unhideStop: unhideStop,
+    courseHasCustom: courseHasCustom,
+    resetCourseStops: resetCourseStops,
     CHECK_MAX_LEN: CHECK_MAX_LEN,
     MAX_CUSTOM_CHECKS: MAX_CUSTOM_CHECKS,
     DEFAULT_CHECKS: DEFAULT_CHECKS,

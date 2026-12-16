@@ -270,16 +270,46 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .chip-x { font-size: 10px; opacity: 0.6; }
 .city-groups { margin-bottom: 9px; }
 .city-group { display: block; }
-.city-group + .city-group { margin-top: 6px; }
-.city-group-label {
-  display: inline-block;
-  font-size: 11px;
+.city-group + .city-group { margin-top: 4px; }
+.city-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+.city-group-head:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+.city-group-label { flex: 0 0 auto; font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em; }
+.city-group-count { flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--muted); }
+.city-group-now {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
   font-weight: 800;
   color: var(--muted);
-  letter-spacing: 0.02em;
-  margin-bottom: 2px;
 }
+.city-group-caret { flex: 0 0 auto; margin-left: auto; font-size: 10px; color: var(--muted); }
+.city-group-now + .city-group-caret { margin-left: 0; }
 .city-group-on .city-group-label { color: var(--sky); }
+.city-group-open .city-group-head { border-color: var(--sky); background: var(--sky-soft); }
+.city-group-open .city-group-caret { transform: rotate(180deg); }
+.city-group-cities {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  margin: 6px 0 0;
+  padding: 0 0 2px;
+}
 .city-group .chips { margin-bottom: 0; }
 .city-group .chip { font-size: 12px; padding: 6px 10px; }
 
@@ -417,7 +447,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   font-size: 12px;
   font-weight: 800;
   color: var(--sky);
-  flex: 0 0 40px;
+  flex: 0 0 36px;
   padding-top: 2px;
   font-variant-numeric: tabular-nums;
 }
@@ -430,15 +460,72 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  padding: 0 10px;
+  padding: 0 7px;
   border-radius: 12px;
   background: var(--sky-soft);
   color: var(--sky);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   text-decoration: none;
 }
 .stop-map:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+.stop-act {
+  flex: 0 0 30px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.stop-act:focus-visible { outline: 2px solid var(--sky); outline-offset: 1px; }
+.stop-del { color: var(--danger); }
+.stop-tag {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mint-soft);
+  color: var(--mint);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.stop-item.stop-editing { display: block; }
+.stop-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--sky);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.stop-edit-row { display: flex; gap: 6px; }
+.stop-edit-time { flex: 0 0 108px; }
+.stop-edit-acts { display: flex; gap: 6px; }
+.stop-edit-acts .btn { flex: 1 1 0; }
+.stop-add {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.stop-add > summary {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--sky);
+  cursor: pointer;
+  list-style: none;
+}
+.stop-add > summary::-webkit-details-marker { display: none; }
+.stop-add[open] > summary { border-bottom: 1px solid var(--line); }
+.stop-add-form { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; }
+.stop-add-form .btn { margin-top: 2px; }
+.stop-reset { margin: 0 12px 12px; display: block; width: calc(100% - 24px); }
 
 /* ---------- 수하물 · 면세 ---------- */
 .rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
