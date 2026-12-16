@@ -2,7 +2,7 @@
    화면(navigation)은 네트워크 우선(새 버전이 바로 반영), 나머지는 저장본 먼저. */
 
 var CACHE = "tripkit-v9";
-var V = "?v=9";
+var V = "?v=9b";
 var ASSETS = [
   "./",
   "./index.html",

@@ -475,7 +475,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   border: 1px solid var(--line);
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   cursor: pointer;
   display: grid;
   place-items: center;
@@ -503,7 +503,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   background: var(--surface-2);
 }
 .stop-edit-row { display: flex; gap: 6px; }
-.stop-edit-time { flex: 0 0 108px; }
+.stop-edit-time { flex: 0 0 136px; }
 .stop-edit-acts { display: flex; gap: 6px; }
 .stop-edit-acts .btn { flex: 1 1 0; }
 .stop-add {
