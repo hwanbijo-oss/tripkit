@@ -1469,6 +1469,24 @@
     return p ? currencyInfo(p.currency).symbol : "";
   }
 
+  /**
+   * 여행 장부의 대표 통화 — 여행지 프리셋이 있으면 그 통화, 없으면 기본 JPY.
+   * 상단 환율 배지와 지출 입력칸 통화 기본값이 같은 이 값을 써서 서로 어긋나지 않는다.
+   */
+  function tripCurrency(presetId) {
+    var p = typeof presetId === "string" ? presetById(presetId) : presetId;
+    return p && isCurrency(p.currency) ? p.currency : "JPY";
+  }
+
+  /** 대표 통화와 환율로 만든 환율 배지 문구 (예: "¥100 920원", "$1 1,380원", "원화 장부"). */
+  function rateSummary(presetId, rates) {
+    var code = tripCurrency(presetId);
+    if (code === "KRW") return "원화 장부";
+    var safe = sanitizeRates(rates);
+    var unit = rateUnit(code);
+    return rateLabel(code) + " " + formatInt(safe[code] * unit, 2) + "원";
+  }
+
   function rateOf(currency, rates) {
     var safe = rates ? sanitizeRates(rates) : DEFAULT_RATES;
     if (!isCurrency(currency)) return 1;
@@ -2427,6 +2445,8 @@
     presetById: presetById,
     presetLabel: presetLabel,
     presetMark: presetMark,
+    tripCurrency: tripCurrency,
+    rateSummary: rateSummary,
     applyPreset: applyPreset,
     normalizeDate: normalizeDate,
     shortDate: shortDate,

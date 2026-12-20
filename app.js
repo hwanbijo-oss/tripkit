@@ -650,10 +650,9 @@
   function resetExpenseForm() {
     $("expenseDate").value = todayValue();
     var last = readJSON(KEYS.lastEntry, null);
-    var preset = Calc.presetById(state.preset);
-    var code = preset && Calc.isCurrency(preset.currency) ? preset.currency : "";
-    if (!code && last && Calc.isCurrency(last.currency)) code = last.currency;
-    $("expenseCurrency").value = code || "KRW";
+    /* 통화 기본값은 상단 환율 배지와 같은 대표 통화(프리셋 통화, 없으면 JPY).
+       다른 여행 장부의 직전 통화를 물려받으면 배지와 어긋난다. */
+    $("expenseCurrency").value = mainCurrency();
     $("expenseCategory").value = last && Calc.isCategory(last.category) ? last.category : "food";
     picks = Object.create(null);
     renderParticipants();
@@ -1438,16 +1437,11 @@
   }
 
   function mainCurrency() {
-    var preset = Calc.presetById(state.preset);
-    if (preset && Calc.isCurrency(preset.currency)) return preset.currency;
-    return "JPY";
+    return Calc.tripCurrency(state.preset);
   }
 
   function rateSummary() {
-    var code = mainCurrency();
-    if (code === "KRW") return "원화 장부";
-    var unit = Calc.rateUnit(code);
-    return Calc.rateLabel(code) + " " + Calc.formatInt(state.rates[code] * unit, 2) + "원";
+    return Calc.rateSummary(state.preset, state.rates);
   }
 
   function renderRatePills() {

@@ -1795,6 +1795,58 @@
           "한 일차만 골라도 머리글은 넣지 않는다"
         );
       }
+    },
+
+    /* ================= v12 회귀: 통화 select ↔ 환율 배지 ================= */
+    {
+      name: "[장부] 미국 $ 장부에서 새 여행을 추가해도 통화 기본값과 환율 배지가 같은 통화로 맞춰진다",
+      run: function (calc) {
+        /* 미국 $ 프리셋 장부와 기본 환율 */
+        var usTrip = calc.makeTrip({ name: "미국 출장", preset: "usa", now: 1765000000000 });
+        var usRates = calc.applyPreset(usTrip.preset, usTrip.rates);
+        eq(calc.tripCurrency(usTrip.preset), "USD", "미국 장부 대표 통화");
+        eq(calc.rateSummary(usTrip.preset, usRates), "$1 1,380원", "미국 장부 환율 배지");
+
+        /* 새 여행 장부 — 프리셋 없음, 기본 환율 */
+        var newTrip = calc.makeTrip({ name: "새 여행", now: 1765000001000 });
+        eq(newTrip.preset, "", "새 장부는 프리셋 없음");
+        var defaultCurrency = calc.tripCurrency(newTrip.preset);
+        var badge = calc.rateSummary(newTrip.preset, newTrip.rates);
+        eq(defaultCurrency, "JPY", "통화 칸 기본값");
+        ok(defaultCurrency !== "USD", "직전 장부 통화를 물려받지 않는다");
+        eq(badge, "¥100 920원", "환율 배지 기본값");
+        eq(badge.indexOf(calc.rateLabel(defaultCurrency)), 0, "배지 통화 = 통화 칸 기본값");
+        eq(calc.rateLabel(defaultCurrency), "¥100", "통화 칸에 보이는 표시");
+        eq(newTrip.rates.JPY, calc.DEFAULT_RATES.JPY, "새 장부 JPY 기본 환율");
+        eq(newTrip.rates.USD, calc.DEFAULT_RATES.USD, "새 장부 USD 기본 환율");
+
+        /* 새 장부의 환율을 직접 바꾸면 배지에도 같은 값이 나온다 */
+        var manual = calc.sanitizeRates({ JPY: 10.5 });
+        eq(calc.rateSummary(newTrip.preset, manual), "¥100 1,050원", "바뀐 환율이 배지에 반영");
+      }
+    },
+    {
+      name: "[프리셋] 모든 프리셋에서 통화 기본값과 환율 배지가 프리셋 통화로 일치한다",
+      run: function (calc) {
+        calc.PRESETS.forEach(function (preset) {
+          var trip = calc.makeTrip({ name: preset.name, preset: preset.id, now: 1765000000000 });
+          var rates = calc.applyPreset(preset, trip.rates);
+          eq(calc.tripCurrency(preset.id), preset.currency, preset.id + " 대표 통화");
+          var badge = calc.rateSummary(preset.id, rates);
+          if (preset.currency === "KRW") {
+            eq(badge, "원화 장부", "국내 장부 배지");
+          } else {
+            eq(badge.indexOf(calc.rateLabel(preset.currency)), 0, preset.id + " 배지 통화");
+            var unit = calc.rateUnit(preset.currency);
+            var expected = calc.rateLabel(preset.currency) + " " + calc.formatInt(rates[preset.currency] * unit, 2) + "원";
+            eq(badge, expected, preset.id + " 배지 환율");
+          }
+        });
+        eq(calc.tripCurrency("없는곳"), "JPY", "모르는 프리셋은 기본 JPY");
+        eq(calc.tripCurrency(""), "JPY", "프리셋 없음은 기본 JPY");
+        eq(calc.rateSummary("", calc.sanitizeRates(null)), "¥100 920원", "기본 배지");
+        eq(calc.rateSummary("korea", { KRW: 1 }), "원화 장부", "국내 배지");
+      }
     }
   ];
 
