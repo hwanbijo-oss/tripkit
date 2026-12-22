@@ -1784,18 +1784,31 @@
     renderCoursePresetNote();
   }
 
-  /* 일차 고르는 칸 (Day 1~3). */
+  /* 지금 코스가 보여 주는 일차 수 — 도시 기간(“3박 4일” → 4) · 더 추가한 일차 · 일정에 쓰인 가장 늦은 일차 중 가장 큰 값. */
+  function currentCourseDayCount() {
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    return Calc.courseDays(city.id, state.course.style, {
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden,
+      extraDays: state.course.extraDays
+    });
+  }
+
+  /* 일차 고르는 칸 (Day 1~이 코스의 일차 수). */
   function makeDaySelect(selected) {
     var select = document.createElement("select");
     select.className = "select stop-edit-day";
     select.setAttribute("aria-label", "일차");
-    for (var day = 1; day <= Calc.COURSE_DAYS; day += 1) {
+    var wanted = Calc.normalizeDay(selected);
+    var total = Math.max(currentCourseDayCount(), wanted);
+    for (var day = 1; day <= total; day += 1) {
       var option = document.createElement("option");
       option.value = String(day);
       option.textContent = Calc.dayLabel(day);
       select.appendChild(option);
     }
-    select.value = String(Calc.normalizeDay(selected));
+    select.value = String(wanted);
     return select;
   }
 
@@ -1859,11 +1872,12 @@
     return li;
   }
 
-  /* 일차 필터 칩 — 전체 + Day 1~3. 칩에 그 날 일정 개수를 함께 보여 준다. */
-  function renderDayChips(stops) {
+  /* 일차 필터 칩 — 전체 + Day 1~이 코스의 일차 수, 그리고 ‘＋ Day 추가’. 칩에 그 날 일정 개수를 함께 보여 준다. */
+  function renderDayChips(stops, dayCount) {
     var box = $("dayChips");
     if (!box) return;
     box.textContent = "";
+    var total = dayCount || currentCourseDayCount();
     var counts = Object.create(null);
     stops.forEach(function (stop) {
       var day = Calc.normalizeDay(stop.day);
@@ -1878,7 +1892,7 @@
     });
     box.appendChild(all);
 
-    for (var day = 1; day <= Calc.COURSE_DAYS; day += 1) {
+    for (var day = 1; day <= total; day += 1) {
       (function (picked) {
         var on = state.course.day === picked;
         var chip = el("button", "chip day-chip" + (on ? " active" : ""), Calc.dayLabel(picked) + " · " + (counts[picked] || 0));
@@ -1891,6 +1905,14 @@
         box.appendChild(chip);
       })(day);
     }
+
+    if (total < Calc.MAX_COURSE_DAYS) {
+      var add = el("button", "chip day-add", "＋ Day 추가");
+      add.type = "button";
+      add.setAttribute("aria-label", Calc.dayLabel(total + 1) + " 일차 추가");
+      add.addEventListener("click", addCourseDay);
+      box.appendChild(add);
+    }
   }
 
   /** 일차 필터를 바꾼다 — 같은 일차를 다시 누르면 전체 보기로 돌아간다. */
@@ -1900,18 +1922,38 @@
     state.course.day = next;
     editingStopKey = "";
     saveLedger();
-    var select = $("stopDay");
-    if (select) select.value = String(next || 1);
+    renderDaySelect(next || 1);
     renderCourse();
     toast(next ? Calc.dayLabel(next) + " 일정만 보고 있어요" : "모든 일차를 보고 있어요");
+  }
+
+  /** 이 코스에 다음 일차를 하나 더 붙이고 그 일차를 바로 보여 준다. */
+  function addCourseDay() {
+    if (!tapAllowed("addday")) return;
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var result = Calc.extendCourseDay(state.course.extraDays, city.id, state.course.style, {
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden
+    });
+    if (!result.ok) {
+      toast(Calc.dayLabel(Calc.MAX_COURSE_DAYS) + "까지 만들 수 있어요.");
+      return;
+    }
+    state.course.extraDays = result.map;
+    state.course.day = result.day;
+    editingStopKey = "";
+    saveLedger();
+    renderDaySelect(result.day);
+    renderCourse();
+    toast(Calc.dayLabel(result.day) + " 칸을 추가했어요. 일정을 넣어 보세요.");
   }
 
   /** 빈 일차에서 바로 일정을 적을 수 있게 추가 칸을 열고 그 일차로 맞춘다. */
   function openStopAdd(day) {
     var details = $("stopAdd");
-    var select = $("stopDay");
     var nameInput = $("stopName");
-    if (select) select.value = String(Calc.normalizeDay(day));
+    renderDaySelect(Calc.normalizeDay(day));
     if (details) details.open = true;
     if (nameInput) {
       if (nameInput.scrollIntoView) {
@@ -1929,15 +1971,18 @@
   function renderDaySelect(selected) {
     var select = $("stopDay");
     if (!select) return;
+    var count = currentCourseDayCount();
     var previous = selected !== undefined ? selected : select.value;
+    var wanted = Calc.normalizeDay(previous || state.course.day || 1);
+    if (wanted > count) wanted = state.course.day && state.course.day <= count ? state.course.day : 1;
     select.textContent = "";
-    for (var day = 1; day <= Calc.COURSE_DAYS; day += 1) {
+    for (var day = 1; day <= count; day += 1) {
       var option = document.createElement("option");
       option.value = String(day);
       option.textContent = Calc.dayLabel(day);
       select.appendChild(option);
     }
-    select.value = String(Calc.normalizeDay(previous || state.course.day || 1));
+    select.value = String(wanted);
   }
 
   /** 일정 한 줄 (방문 체크 · 지도 · 수정 · 삭제). */
@@ -2033,12 +2078,27 @@
       stopEdits: state.stopEdits,
       stopHidden: state.stopHidden
     });
+    var dayCount = Calc.courseDays(city.id, styleId, {
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden,
+      extraDays: state.course.extraDays
+    });
+    /* 도시를 바꿔 일차 수가 줄면 골라 둔 일차 필터는 전체 보기로 돌아간다. */
+    if (state.course.day > dayCount) {
+      state.course.day = 0;
+      saveLedger();
+    }
     var doneMap = state.stops || {};
     if (!doneMap || typeof doneMap !== "object") doneMap = {};
 
     $("courseSpan").textContent = city.span;
     $("courseNote").textContent = city.flag + " " + city.name + " · " + city.note;
-    renderDayChips(stops);
+    renderDayChips(stops, dayCount);
+    var daySelect = $("stopDay");
+    if (daySelect && daySelect.options.length !== dayCount) {
+      renderDaySelect(daySelect.value || state.course.day || 1);
+    }
 
     var visible = state.course.day
       ? stops.filter(function (stop) {
@@ -2054,9 +2114,22 @@
     });
 
     var groups = Calc.groupStopsByDay(visible);
-    /* 일차를 골랐는데 그 날이 비어 있으면, 바로 추가할 수 있게 빈 일차 줄을 남긴다. */
-    if (state.course.day && !groups.length) {
-      groups = [{ day: state.course.day, label: Calc.dayLabel(state.course.day), stops: [] }];
+    if (state.course.day) {
+      /* 일차를 골랐는데 그 날이 비어 있으면, 바로 추가할 수 있게 빈 일차 줄을 남긴다. */
+      if (!groups.length) {
+        groups = [{ day: state.course.day, label: Calc.dayLabel(state.course.day), stops: [] }];
+      }
+    } else if (dayCount > 1) {
+      /* 전체 보기에서도 비어 있는 일차를 안내해 그 자리에서 바로 추가할 수 있게 한다. */
+      var byDay = Object.create(null);
+      groups.forEach(function (group) {
+        byDay[group.day] = group;
+      });
+      var allDays = [];
+      for (var d = 1; d <= dayCount; d += 1) {
+        allDays.push(byDay[d] || { day: d, label: Calc.dayLabel(d), stops: [] });
+      }
+      groups = allDays;
     }
     groups.forEach(function (group) {
       list.appendChild(dayHeadRow(group));
@@ -2075,7 +2148,8 @@
       reset.hidden = !Calc.courseHasCustom(city.id, styleId, {
         customStops: state.customStops,
         stopEdits: state.stopEdits,
-        stopHidden: state.stopHidden
+        stopHidden: state.stopHidden,
+        extraDays: state.course.extraDays
       });
     }
     var empty = $("courseEmpty");
@@ -2205,7 +2279,7 @@
     });
   }
 
-  /** 이 코스만 기본 일정으로 되돌린다 (직접 추가·수정·숨김 모두 지우고 되돌리기 제공). */
+  /** 이 코스만 기본 일정으로 되돌린다 (직접 추가·수정·숨김·더 추가한 일차 모두 지우고 되돌리기 제공). */
   function resetCourseStops() {
     var city = Calc.cityById(state.course.city) || CITIES[0];
     var styleId = state.course.style;
@@ -2213,14 +2287,16 @@
     var before = {
       customStops: state.customStops,
       stopEdits: state.stopEdits,
-      stopHidden: state.stopHidden
+      stopHidden: state.stopHidden,
+      extraDays: state.course.extraDays
     };
     var result = Calc.resetCourseStops({
       city: city.id,
       style: styleId,
       customStops: state.customStops,
       stopEdits: state.stopEdits,
-      stopHidden: state.stopHidden
+      stopHidden: state.stopHidden,
+      extraDays: state.course.extraDays
     });
     if (!result.changed) {
       toast("이 코스는 기본 일정 그대로예요.");
@@ -2229,6 +2305,7 @@
     state.customStops = result.customStops;
     state.stopEdits = result.stopEdits;
     state.stopHidden = result.stopHidden;
+    state.course.extraDays = result.extraDays;
     editingStopKey = "";
     saveLedger();
     renderCourse();
@@ -2240,6 +2317,7 @@
         state.customStops = before.customStops;
         state.stopEdits = before.stopEdits;
         state.stopHidden = before.stopHidden;
+        state.course.extraDays = before.extraDays;
         saveLedger();
         renderCourse();
         toast("내 일정을 되돌렸어요");

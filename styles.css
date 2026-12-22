@@ -490,6 +490,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 /* 일차 필터 · 일차별 묶음 */
 .day-chips { margin-bottom: 8px; flex-wrap: wrap; overflow: visible; }
 .day-chip { font-variant-numeric: tabular-nums; }
+.day-add { border-style: dashed; background: transparent; color: var(--sky); font-weight: 800; }
 .day-head {
   display: flex;
   align-items: baseline;

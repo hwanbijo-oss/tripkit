@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>트립킷 TripKit · 여행 올인원</title>
-<meta name="description" content="여행 올인원 웹앱 — 여행별 1/N 정산(분류별 합계·비중), 지출 날짜·카테고리·참여자, 실시간 환율, 엑셀(CSV) 내려받기·장부 백업, 여행지 프리셋, 국내외 20개 도시 30초 코스(Day 1·2·3 일차별 보기·일정 직접 편집), 수하물·면세 한도, 직접 추가하는 출발 전 체크리스트까지 한 화면에서.">
+<meta name="description" content="여행 올인원 웹앱 — 여행별 1/N 정산(분류별 합계·비중), 지출 날짜·카테고리·참여자, 실시간 환율, 엑셀(CSV) 내려받기·장부 백업, 여행지 프리셋, 국내외 20개 도시 30초 코스(Day 1·2·3·4+ 일차별 보기·일정 직접 편집), 수하물·면세 한도, 직접 추가하는 출발 전 체크리스트까지 한 화면에서.">
 <meta name="theme-color" content="#0c4a6e">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png">
-<link rel="stylesheet" href="./styles.css?v=13">
+<link rel="stylesheet" href="./styles.css?v=14">
 </head>
 <body>
 <div class="app">
@@ -204,7 +204,7 @@
           </form>
           <button class="btn ghost sm stop-reset" id="courseReset" type="button" hidden>이 코스를 기본 일정으로 되돌리기</button>
         </details>
-        <p class="hint">장소를 누르면 방문 체크, ✎로 고치고 ✕로 지워요. 일차를 골라 Day 1·2·3으로 나눠 보고, ‘지도’를 누르면 길찾기가 열려요.</p>
+        <p class="hint">장소를 누르면 방문 체크, ✎로 고치고 ✕로 지워요. 일차를 골라 Day 1·2·3·4처럼 나눠 보고, ‘＋ Day 추가’로 일차를 더할 수 있어요. ‘지도’를 누르면 길찾기가 열려요.</p>
       </div>
     </section>
 
@@ -271,7 +271,7 @@
   </div>
 </div>
 
-<script src="./calc.js?v=13" defer></script>
-<script src="./app.js?v=13" defer></script>
+<script src="./calc.js?v=14" defer></script>
+<script src="./app.js?v=14" defer></script>
 </body>
 </html>

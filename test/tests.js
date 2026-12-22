@@ -1661,13 +1661,15 @@
         ok(mixed.rows[0].percent > cheap.rows[0].percent, "같은 분류 지출이 늘면 비중도 커진다");      }
     },
     {
-      name: "[코스] 일정은 Day 1~3으로 나뉘고 일차 → 시간 순서로 보인다",
+      name: "[코스] 일정은 일차별로 나뉘고 일차 → 시간 순서로 보인다",
       run: function (calc) {
-        eq(calc.COURSE_DAYS, 3, "Day 1~3");
+        eq(calc.COURSE_DAYS, 3, "기간을 모를 때 기본 3일");
+        ok(calc.MAX_COURSE_DAYS >= 4, "최대 일차는 4 이상");
         eq(calc.normalizeDay(0), 1, "0은 Day 1");
         eq(calc.normalizeDay(2), 2, "Day 2");
         eq(calc.normalizeDay("3"), 3, "문자도 읽는다");
-        eq(calc.normalizeDay(9), 3, "넘치면 마지막 날");
+        eq(calc.normalizeDay(9), 9, "Day 9도 그대로");
+        eq(calc.normalizeDay(999), calc.MAX_COURSE_DAYS, "최대를 넘으면 마지막 날");
         eq(calc.normalizeDay("abc"), 1, "이상한 값은 Day 1");
         eq(calc.normalizeDay(undefined), 1, "빈 값은 Day 1");
         eq(calc.dayLabel(2), "Day 2", "일차 이름");
@@ -1706,7 +1708,7 @@
         eq(movedView[5].n, "2일차 아침", "같은 날 안에서 시간 순서");
 
         var bad = calc.addCustomStop(map, "osaka", "food", { t: "09:00", n: "아침", day: 99 }, { seed: "d4" });
-        eq(bad.item.day, 3, "넘치는 일차는 마지막 날로 맞춘다");
+        eq(bad.item.day, calc.MAX_COURSE_DAYS, "넘치는 일차는 최대 일차로 맞춘다");
       }
     },
     {
@@ -1737,12 +1739,13 @@
           }
         });
         eq(messy.customStops["osaka|food"][0].day, 2, "저장된 일차 유지");
-        eq(messy.customStops["osaka|food"][1].day, 3, "넘치는 값은 마지막 날로");
+        eq(messy.customStops["osaka|food"][1].day, calc.MAX_COURSE_DAYS, "넘치는 값은 최대 일차로");
         eq(messy.customStops["osaka|food"][2].day, 1, "없는 값은 Day 1");
         eq(messy.stopEdits["osaka|food|1"].day, 3, "기본 일정 수정의 일차");
         eq(messy.course.day, 0, "일차 필터 기본은 전체");
         eq(calc.normalizeCourse({ city: "osaka", style: "food", day: 2 }).day, 2, "일차 필터 저장");
-        eq(calc.normalizeCourse({ city: "osaka", style: "food", day: 9 }).day, 0, "이상한 필터는 전체");
+        eq(calc.normalizeCourse({ city: "osaka", style: "food", day: 4 }).day, 4, "Day 4 필터도 저장");
+        eq(calc.normalizeCourse({ city: "osaka", style: "food", day: 99 }).day, 0, "최대를 넘는 필터는 전체");
       }
     },
     {
@@ -1950,6 +1953,106 @@
         );
         eq(fullText.indexOf("일부만 나눈 지출 포함"), -1, "부분 정산 문구 없음");
         ok(calc.buildCsv(full, {}).indexOf("1인당(원),3333") !== -1, "전원 정산 CSV는 기존 1인당 숫자");
+      }
+    },
+
+    /* ================= v14: Day 4+ 일정 확장 ================= */
+    {
+      name: "[코스] 도시 기간에 맞춰 일차가 늘어난다 — 3박 4일 뉴욕은 Day 4 기본 일정까지",
+      run: function (calc) {
+        eq(calc.spanDayCount("3박 4일"), 4, "3박 4일 → 4일");
+        eq(calc.spanDayCount("2박 3일"), 3, "2박 3일 → 3일");
+        eq(calc.spanDayCount("1박 2일"), 2, "1박 2일 → 2일");
+        eq(calc.spanDayCount("당일"), 1, "당일 → 1일");
+        eq(calc.spanDayCount(""), 3, "기간을 모르면 기본 3일");
+        eq(calc.cityDayCount("newyork"), 4, "뉴욕 4일");
+        eq(calc.cityDayCount("osaka"), 3, "오사카 3일");
+        eq(calc.cityDayCount("fukuoka"), 2, "후쿠오카 2일");
+        eq(calc.cityDayCount("seoul"), 1, "서울 당일");
+
+        /* 3박 4일 도시 5곳은 세 스타일 모두 Day 4 기본 예시 일정이 있고, 일차 수가 4다 */
+        ["newyork", "losangeles", "paris", "london", "barcelona"].forEach(function (id) {
+          eq(calc.cityDayCount(id), 4, id + " 4일");
+          calc.COURSE_STYLES.forEach(function (style) {
+            eq(calc.courseDays(id, style.id), 4, id + "·" + style.id + " Day 1~4");
+            var view = calc.courseStopView(id, style.id, {});
+            ok(view.some(function (stop) { return stop.day === 1; }), id + "·" + style.id + " Day 1 일정");
+            var day4 = view.filter(function (stop) { return stop.day === 4; });
+            ok(day4.length >= 2, id + "·" + style.id + " Day 4 예시 일정 2개 이상");
+          });
+        });
+        eq(calc.courseDays("newyork", "food"), 4, "뉴욕 맛집 Day 1~4");
+        eq(calc.courseDays("osaka", "food"), 3, "오사카 맛집 Day 1~3");
+        eq(calc.courseDays("seoul", "food"), 1, "서울 당일 Day 1");
+
+        /* 뉴욕 코스 복사 글에는 Day 4 머리글과 예시 일정이 들어간다 */
+        var lines = calc.buildCourseText("newyork", "food", {}).split("\n");
+        ok(lines.indexOf("Day 4") !== -1, "복사 글에 Day 4 머리글");
+        ok(lines.indexOf("09:00 브루클린 베이글 브런치 — 체크아웃 뒤 마지막 뉴욕 아침") !== -1, "Day 4 예시 일정");
+        eq(calc.buildCourseText("newyork", "food", { days: [4] }).indexOf("Day 4"), -1, "Day 4만 고르면 일차 머리글은 생략");
+
+        /* 기존 저장본(일차 3까지)은 그대로 읽힌다 */
+        var legacy = calc.makeTrip({ legacy: { course: { city: "osaka", style: "food", day: 2 } } });
+        eq(legacy.course.day, 2, "기존 일차 필터 유지");
+        eq(legacy.course.extraDays["osaka|food"], undefined, "기존 저장본에는 더 추가한 일차 없음");
+      }
+    },
+    {
+      name: "[코스] Day 4 일정 추가·‘＋ Day 추가’로 일차를 더 붙이고 저장 형식도 호환된다",
+      run: function (calc) {
+        /* 뉴욕(3박 4일) Day 4에 직접 일정 추가 */
+        var added = calc.addCustomStop({}, "newyork", "food", { t: "17:00", n: "공항 가기 전 면세점", d: "기념품 마지막 쇼핑", day: 4 }, { seed: "n4" });
+        eq(added.ok, true, "Day 4 일정 추가");
+        eq(added.item.day, 4, "Day 4로 저장");
+        var view = calc.courseStopView("newyork", "food", { customStops: added.map });
+        eq(view[view.length - 1].n, "공항 가기 전 면세점", "Day 4 맨 뒤에 붙는다");
+        eq(calc.groupStopsByDay(view).length, 2, "Day 1·Day 4 두 묶음");
+        eq(calc.courseDays("newyork", "food", { customStops: added.map }), 4, "일차 수 그대로 4");
+
+        /* 오사카(2박 3일)에 ‘＋ Day 추가’ → Day 4 */
+        var ext = calc.extendCourseDay({}, "osaka", "food");
+        eq(ext.ok, true, "Day 4 추가");
+        eq(ext.day, 4, "새 일차 번호");
+        eq(ext.map["osaka|food"], 4, "추가한 일차 수 저장");
+        eq(calc.courseDays("osaka", "food", { extraDays: ext.map }), 4, "오사카가 Day 4까지");
+        eq(calc.courseDays("osaka", "photo", { extraDays: ext.map }), 3, "다른 스타일은 그대로 3일");
+        eq(calc.courseDays("osaka", "food"), 3, "다른 저장본에는 영향 없음");
+
+        var ext2 = calc.extendCourseDay(ext.map, "osaka", "food");
+        eq(ext2.day, 5, "한 번 더 Day 5");
+        var day5 = calc.addCustomStop({}, "osaka", "food", { t: "10:00", n: "5일차 시장", day: 5 }, { seed: "o5" });
+        eq(day5.item.day, 5, "Day 5 일정도 받는다");
+        eq(calc.courseDays("osaka", "food", { customStops: day5.map }), 5, "일정만으로도 일차가 늘어난다");
+
+        /* 최대 일차를 넘으면 더 붙지 않는다 */
+        var maxExtra = { "osaka|food": calc.MAX_COURSE_DAYS };
+        var full = calc.extendCourseDay(maxExtra, "osaka", "food");
+        eq(full.ok, false, "최대에서 멈춤");
+        eq(full.day, calc.MAX_COURSE_DAYS, "최대 일차");
+        eq(calc.normalizeDay(999), calc.MAX_COURSE_DAYS, "넘는 일차는 최대로");
+
+        /* 더 추가한 일차는 코스 상태에 저장·복원되고, 되돌리기에서도 지워진다 */
+        var course = calc.normalizeCourse({ city: "osaka", style: "food", day: 4, extraDays: ext.map });
+        eq(course.day, 4, "Day 4 필터 저장");
+        eq(course.extraDays["osaka|food"], 4, "더 추가한 일차 저장");
+        var mixed = calc.normalizeCourse({
+          city: "osaka",
+          style: "food",
+          extraDays: { "없는도시|food": 6, "osaka|없는스타일": 6, "osaka|food": 99 }
+        });
+        eq(mixed.extraDays["osaka|food"], calc.MAX_COURSE_DAYS, "잘못된 열쇠는 버리고 최대는 맞춘다");
+        eq(Object.keys(mixed.extraDays).length, 1, "잘못된 열쇠는 버린다");
+
+        var trip = calc.makeTrip({ legacy: { course: course } });
+        eq(trip.course.extraDays["osaka|food"], 4, "여행 장부에 저장");
+        var restored = calc.normalizeTrip(JSON.parse(JSON.stringify(trip)));
+        eq(restored.course.extraDays["osaka|food"], 4, "저장 후 다시 읽어도 유지");
+
+        eq(calc.courseHasCustom("osaka", "food", { extraDays: ext.map }), true, "일차만 더해도 되돌릴 것 있음");
+        eq(calc.courseHasCustom("osaka", "photo", { extraDays: ext.map }), false, "다른 코스는 그대로");
+        var reset = calc.resetCourseStops({ city: "osaka", style: "food", extraDays: ext.map, customStops: day5.map });
+        eq(reset.extraDays["osaka|food"], undefined, "기본으로 되돌리면 더 추가한 일차도 지운다");
+        eq(reset.changed, true, "바뀜");
       }
     }
   ];

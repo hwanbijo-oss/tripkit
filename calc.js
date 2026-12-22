@@ -241,80 +241,110 @@
       food: [
         { t: "11:00", n: "브루클린 피자", d: "조각 피자 한 판으로 가볍게" },
         { t: "14:30", n: "첼시 마켓", d: "창고 시장에서 타코·디저트" },
-        { t: "19:00", n: "이스트빌리지 델리", d: "뉴욕식 델리 샌드위치" }
+        { t: "19:00", n: "이스트빌리지 델리", d: "뉴욕식 델리 샌드위치" },
+        { t: "09:00", n: "브루클린 베이글 브런치", d: "체크아웃 뒤 마지막 뉴욕 아침", day: 4 },
+        { t: "12:30", n: "공항 가기 전 피자 한 조각", d: "뉴욕 피자로 여행 마무리", day: 4 }
       ],
       photo: [
         { t: "09:30", n: "센트럴파크", d: "호수와 스카이라인을 함께 담기" },
         { t: "13:00", n: "브루클린 브리지", d: "다리 위에서 맨해튼 스카이라인" },
-        { t: "17:00", n: "탑오브더락", d: "해 질 녘 70층 전망대" }
+        { t: "17:00", n: "탑오브더락", d: "해 질 녘 70층 전망대" },
+        { t: "09:30", n: "덤보 거리 마지막 한 컷", d: "브루클린 다리와 맨해튼을 배경으로", day: 4 },
+        { t: "12:00", n: "브루클린 하이츠 산책", d: "체크아웃 뒤 강변 산책로 한 바퀴", day: 4 }
       ],
       night: [
         { t: "19:30", n: "타임스퀘어", d: "전광판 불빛 아래 한 바퀴" },
-        { t: "21:30", n: "그리니치빌리지 재즈바", d: "작은 클럽 라이브" }
+        { t: "21:30", n: "그리니치빌리지 재즈바", d: "작은 클럽 라이브" },
+        { t: "10:00", n: "센트럴파크 마지막 산책", d: "출국 전 여유롭게 공원 한 바퀴", day: 4 },
+        { t: "13:00", n: "브루클린 양조장 견학", d: "출국 전 가볍게 맥주 한 잔", day: 4 }
       ]
     },
     losangeles: {
       food: [
         { t: "11:00", n: "그랜드 센트럴 마켓", d: "다운타운 푸드홀에서 점심" },
         { t: "14:30", n: "베니스 비치 카페", d: "보드워크 구경하며 커피" },
-        { t: "19:00", n: "타코 트럭", d: "현지인이 줄 서는 길거리 타코" }
+        { t: "19:00", n: "타코 트럭", d: "현지인이 줄 서는 길거리 타코" },
+        { t: "09:00", n: "멜로즈 파머스 마켓", d: "체크아웃 뒤 신선한 과일과 커피", day: 4 },
+        { t: "12:30", n: "인앤아웃 버거", d: "공항 가기 전 LA 마지막 한 끼", day: 4 }
       ],
       photo: [
         { t: "10:00", n: "그리피스 천문대", d: "할리우드 사인과 시내 전망" },
         { t: "14:00", n: "산타모니카 피어", d: "관람차와 넓은 해변" },
-        { t: "17:30", n: "말리부 노을", d: "태평양으로 지는 해" }
+        { t: "17:30", n: "말리부 노을", d: "태평양으로 지는 해" },
+        { t: "09:30", n: "멀홀랜드 드라이브", d: "체크아웃 뒤 전망대 도로 한 바퀴", day: 4 },
+        { t: "12:00", n: "베니스 운하 산책", d: "조용한 운하 주택가 한 바퀴", day: 4 }
       ],
       night: [
         { t: "19:30", n: "할리우드대로", d: "명예의 거리 야경 산책" },
-        { t: "21:00", n: "루프탑 바", d: "다운타운 스카이라인 한잔" }
+        { t: "21:00", n: "루프탑 바", d: "다운타운 스카이라인 한잔" },
+        { t: "10:00", n: "산타모니카 부두 아침", d: "출국 전 바다 바람 한 번", day: 4 },
+        { t: "12:30", n: "베니스 보드워크", d: "마지막 기념품 쇼핑", day: 4 }
       ]
     },
     paris: {
       food: [
         { t: "10:30", n: "마레 지구 브런치", d: "골목 카페에서 크루아상과 커피" },
         { t: "14:00", n: "생제르맹 카페", d: "테라스에서 사람 구경" },
-        { t: "19:00", n: "비스트로 저녁", d: "스테이크 프리트 한 접시" }
+        { t: "19:00", n: "비스트로 저녁", d: "스테이크 프리트 한 접시" },
+        { t: "09:00", n: "몽토르게이 시장", d: "체크아웃 뒤 치즈와 빵으로 아침", day: 4 },
+        { t: "12:30", n: "뤽상부르 공원 피크닉", d: "바게트 사서 공항 전 한 끼", day: 4 }
       ],
       photo: [
         { t: "09:30", n: "트로카데로", d: "에펠탑이 한 장에 담기는 자리" },
         { t: "13:00", n: "루브르 박물관", d: "유리 피라미드와 명작 산책" },
-        { t: "17:30", n: "센강 노을", d: "퐁뇌프 다리에서 노을" }
+        { t: "17:30", n: "센강 노을", d: "퐁뇌프 다리에서 노을" },
+        { t: "09:30", n: "생마르탱 운하", d: "체크아웃 뒤 조용한 운하 산책", day: 4 },
+        { t: "12:00", n: "팔레 루아얄 정원", d: "마지막 파리 한 컷", day: 4 }
       ],
       night: [
         { t: "19:30", n: "센강 유람선", d: "불 켜진 다리와 에펠탑" },
-        { t: "21:30", n: "몽마르트르", d: "사크레쾨르 앞 파리 야경" }
+        { t: "21:30", n: "몽마르트르", d: "사크레쾨르 앞 파리 야경" },
+        { t: "10:00", n: "생쉬피스 광장", d: "출국 전 파리 시민처럼 아침", day: 4 },
+        { t: "12:30", n: "라틴 지구 서점 구경", d: "영어책 모서리와 기념 엽서", day: 4 }
       ]
     },
     london: {
       food: [
         { t: "11:00", n: "보로 마켓", d: "치즈·빵·길거리 음식 투어" },
         { t: "14:30", n: "소호 카페", d: "쇼핑 골목 사이 애프터눈 티" },
-        { t: "19:00", n: "템스 강변 펍", d: "피시앤칩스에 맥주 한 파인트" }
+        { t: "19:00", n: "템스 강변 펍", d: "피시앤칩스에 맥주 한 파인트" },
+        { t: "09:00", n: "브릭 레인 베이글", d: "체크아웃 뒤 유명 베이글 가게 아침", day: 4 },
+        { t: "12:30", n: "차이나타운 딤섬", d: "공항 가기 전 든든한 점심", day: 4 }
       ],
       photo: [
         { t: "09:30", n: "타워브리지", d: "템스강과 다리를 한 컷에" },
         { t: "13:00", n: "대영박물관", d: "무료 입장, 로제타석부터" },
-        { t: "17:00", n: "사우스뱅크", d: "런던아이와 강변 노을" }
+        { t: "17:00", n: "사우스뱅크", d: "런던아이와 강변 노을" },
+        { t: "09:30", n: "노팅힐 파스텔 거리", d: "체크아웃 뒤 알록달록 집들 사이 한 컷", day: 4 },
+        { t: "12:00", n: "리젠츠 운하 산책", d: "물가를 따라 여유로운 마무리", day: 4 }
       ],
       night: [
         { t: "19:30", n: "웨스트엔드", d: "뮤지컬 극장가 불빛" },
-        { t: "21:30", n: "캠던 펍", d: "라이브 음악 있는 동네 펍" }
+        { t: "21:30", n: "캠던 펍", d: "라이브 음악 있는 동네 펍" },
+        { t: "10:00", n: "버로우 마켓", d: "출국 전 시장 구경과 커피", day: 4 },
+        { t: "13:00", n: "사우스뱅크 마지막 한 잔", d: "템스강 보며 펍에서 맥주 한 파인트", day: 4 }
       ]
     },
     barcelona: {
       food: [
         { t: "11:00", n: "보케리아 시장", d: "하몽·올리브·주스 한 잔" },
         { t: "14:30", n: "해변 파에야", d: "바르셀로네타 앞 파에야 점심" },
-        { t: "19:30", n: "타파스 바", d: "한 접시씩 골라 먹는 저녁" }
+        { t: "19:30", n: "타파스 바", d: "한 접시씩 골라 먹는 저녁" },
+        { t: "09:00", n: "산타카테리나 시장", d: "체크아웃 뒤 현지 시장 아침", day: 4 },
+        { t: "12:30", n: "산 미겔 시장 점심", d: "타파스 몇 접시로 공항 전 한 끼", day: 4 }
       ],
       photo: [
         { t: "09:30", n: "사그라다 파밀리아", d: "오전 빛이 좋은 가우디 성당" },
         { t: "13:00", n: "구엘 공원", d: "모자이크 곡선과 시내 전망" },
-        { t: "17:30", n: "몬주익", d: "항구와 시내가 내려다보이는 노을" }
+        { t: "17:30", n: "몬주익", d: "항구와 시내가 내려다보이는 노을" },
+        { t: "09:30", n: "보른 지구 골목", d: "체크아웃 뒤 구시가지 산책", day: 4 },
+        { t: "12:00", n: "시우타데야 공원", d: "분수 앞에서 마지막 한 컷", day: 4 }
       ],
       night: [
         { t: "19:30", n: "고딕 지구", d: "좁은 골목과 성당 야경" },
-        { t: "21:30", n: "바르셀로네타 해변", d: "밤 바다와 해변 바" }
+        { t: "21:30", n: "바르셀로네타 해변", d: "밤 바다와 해변 바" },
+        { t: "10:00", n: "라 람블라 아침 산책", d: "출국 전 한적한 대로", day: 4 },
+        { t: "12:30", n: "산타마리아 델 마르", d: "바다 마을 골목과 마지막 점심", day: 4 }
       ]
     },
     taipei: {
@@ -571,25 +601,113 @@
       var picked = cityById(city);
       open = picked ? picked.preset : "";
     }
-    /* day는 화면에서 고른 일차 필터다. 0이면 전체 보기, 1~COURSE_DAYS는 그 일차만. */
+    /* day는 화면에서 고른 일차 필터다. 0이면 전체 보기, 1~MAX_COURSE_DAYS는 그 일차만. */
     var day = Math.round(Number(course.day));
-    if (!isFinite(day) || day < 0 || day > COURSE_DAYS) day = 0;
-    return { city: city, style: style, cityPicked: course.cityPicked === true, open: open, day: day };
+    if (!isFinite(day) || day < 0 || day > MAX_COURSE_DAYS) day = 0;
+    /* extraDays는 ‘＋ Day 추가’로 늘린 일차 수 지도(city|style → 일수)다. */
+    var extraDays = normalizeCourseDays(course.extraDays);
+    return {
+      city: city,
+      style: style,
+      cityPicked: course.cityPicked === true,
+      open: open,
+      day: day,
+      extraDays: extraDays
+    };
   }
 
   /* ---------------- 30초 코스 — 일정 직접 추가·수정 ---------------- */
   var STOP_NAME_MAX = 40;
   var STOP_DESC_MAX = 60;
   var MAX_CUSTOM_STOPS = 12;
-  /* 코스 일정은 Day 1~3으로 나눠 담는다. 한 코스(도시+스타일)를 최대 3일 동선으로 본다. */
+  /* 코스 일차 — 도시 기간(span)에서 읽는다. 예: "3박 4일" → Day 1~4, "당일" → Day 1.
+     기간을 읽지 못한 도시만 COURSE_DAYS(3일)로 본다. ‘＋ Day 추가’로 더 붙일 수 있어 최대 MAX_COURSE_DAYS까지. */
   var COURSE_DAYS = 3;
+  var MAX_COURSE_DAYS = 10;
 
-  /** 일차 번호를 1~COURSE_DAYS 안으로 맞춘다. 비었거나 이상한 값은 Day 1. */
+  /** 도시 기간 글("당일", "2박 3일")에서 일차 수(1~MAX_COURSE_DAYS)를 읽는다. */
+  function spanDayCount(span) {
+    var text = typeof span === "string" ? span.trim() : "";
+    if (!text) return COURSE_DAYS;
+    if (text.indexOf("당일") !== -1) return 1;
+    var match = /(\d+)\s*일/.exec(text);
+    var days = match ? Math.round(Number(match[1])) : 0;
+    if (!isFinite(days) || days < 1) return COURSE_DAYS;
+    if (days > MAX_COURSE_DAYS) return MAX_COURSE_DAYS;
+    return days;
+  }
+
+  /** 도시의 기본 일차 수 — 도시 기간에서 읽는다. 모르는 도시는 COURSE_DAYS. */
+  function cityDayCount(cityId) {
+    var city = cityById(cityId);
+    return city ? spanDayCount(city.span) : COURSE_DAYS;
+  }
+
+  /** ‘일차 더 추가’ 지도(city|style → 일수)를 안전한 모양으로 정리한다. */
+  function normalizeCourseDays(raw) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    Object.keys(raw).forEach(function (key) {
+      var parts = key.split("|");
+      if (parts.length !== 2) return;
+      if (!cityById(parts[0])) return;
+      var styleOk = COURSE_STYLES.some(function (style) {
+        return style.id === parts[1];
+      });
+      if (!styleOk) return;
+      var days = Math.round(Number(raw[key]));
+      if (!isFinite(days) || days < 1) return;
+      if (days > MAX_COURSE_DAYS) days = MAX_COURSE_DAYS;
+      out[key] = days;
+    });
+    return out;
+  }
+
+  /** 이 코스가 보여 줄 일차 수 — 도시 기간 · 더 추가한 일차 · 일정에 쓰인 가장 늦은 일차 중 가장 큰 값. */
+  function courseDays(cityId, styleId, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var days = cityDayCount(cityId);
+    var extra = normalizeCourseDays(opts.extraDays)[courseKey(cityId, styleId)] || 0;
+    if (extra > days) days = extra;
+    courseStopView(cityId, styleId, {
+      customStops: opts.customStops,
+      stopEdits: opts.stopEdits,
+      stopHidden: opts.stopHidden
+    }).forEach(function (stop) {
+      var day = normalizeDay(stop.day);
+      if (day > days) days = day;
+    });
+    if (days > MAX_COURSE_DAYS) days = MAX_COURSE_DAYS;
+    return Math.max(1, days);
+  }
+
+  /** 이 코스에 다음 일차를 하나 더 붙인다. { ok, map, day } */
+  function extendCourseDay(extraDays, cityId, styleId, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var current = normalizeCourseDays(extraDays);
+    if (!cityById(cityId)) return { ok: false, map: current, day: 1 };
+    var styleOk = COURSE_STYLES.some(function (style) {
+      return style.id === styleId;
+    });
+    if (!styleOk) return { ok: false, map: current, day: 1 };
+    var count = courseDays(cityId, styleId, {
+      customStops: opts.customStops,
+      stopEdits: opts.stopEdits,
+      stopHidden: opts.stopHidden,
+      extraDays: current
+    });
+    if (count >= MAX_COURSE_DAYS) return { ok: false, map: current, day: count };
+    var next = copyStopMap(current);
+    next[courseKey(cityId, styleId)] = count + 1;
+    return { ok: true, map: next, day: count + 1 };
+  }
+
+  /** 일차 번호를 1~MAX_COURSE_DAYS 안으로 맞춘다. 비었거나 이상한 값은 Day 1. */
   function normalizeDay(value) {
     if (value === undefined || value === null || value === "") return 1;
     var day = Math.round(Number(value));
     if (!isFinite(day) || day < 1) return 1;
-    if (day > COURSE_DAYS) return COURSE_DAYS;
+    if (day > MAX_COURSE_DAYS) return MAX_COURSE_DAYS;
     return day;
   }
 
@@ -1052,12 +1170,13 @@
     return next;
   }
 
-  /** 이 코스에 직접 만든 흔적(추가·수정·숨김)이 있는지. */
+  /** 이 코스에 직접 만든 흔적(추가·수정·숨김·일차 더 추가)이 있는지. */
   function courseHasCustom(cityId, styleId, options) {
     var opts = options && typeof options === "object" ? options : {};
     var key = courseKey(cityId, styleId);
     var prefix = key + "|";
     if ((normalizeCustomStops(opts.customStops)[key] || []).length) return true;
+    if (normalizeCourseDays(opts.extraDays)[key]) return true;
     var lists = [normalizeStopEdits(opts.stopEdits), normalizeFlagMap(opts.stopHidden)];
     for (var i = 0; i < lists.length; i += 1) {
       var keys = Object.keys(lists[i]);
@@ -1068,7 +1187,8 @@
     return false;
   }
 
-  /** 한 코스의 직접 추가·수정·숨김을 모두 지운다(기본 일정으로 되돌리기). { customStops, stopEdits, stopHidden, changed } */
+  /** 한 코스의 직접 추가·수정·숨김·더 추가한 일차를 모두 지운다(기본 일정으로 되돌리기).
+      { customStops, stopEdits, stopHidden, extraDays, changed } */
   function resetCourseStops(options) {
     var opts = options && typeof options === "object" ? options : {};
     var key = courseKey(opts.city, opts.style);
@@ -1076,10 +1196,15 @@
     var customStops = normalizeCustomStops(opts.customStops);
     var stopEdits = normalizeStopEdits(opts.stopEdits);
     var stopHidden = normalizeFlagMap(opts.stopHidden);
+    var extraDays = normalizeCourseDays(opts.extraDays);
     var changed = false;
 
     if (customStops[key]) {
       delete customStops[key];
+      changed = true;
+    }
+    if (extraDays[key]) {
+      delete extraDays[key];
       changed = true;
     }
     [stopEdits, stopHidden].forEach(function (map) {
@@ -1090,7 +1215,13 @@
         }
       });
     });
-    return { customStops: customStops, stopEdits: stopEdits, stopHidden: stopHidden, changed: changed };
+    return {
+      customStops: customStops,
+      stopEdits: stopEdits,
+      stopHidden: stopHidden,
+      extraDays: extraDays,
+      changed: changed
+    };
   }
 
   /* 숫자 하나만 남는 모양. 지수(1e5)·글자 섞인 값은 여기서 걸러 낸다. */
@@ -2425,6 +2556,12 @@
     STOP_DESC_MAX: STOP_DESC_MAX,
     MAX_CUSTOM_STOPS: MAX_CUSTOM_STOPS,
     COURSE_DAYS: COURSE_DAYS,
+    MAX_COURSE_DAYS: MAX_COURSE_DAYS,
+    spanDayCount: spanDayCount,
+    cityDayCount: cityDayCount,
+    normalizeCourseDays: normalizeCourseDays,
+    courseDays: courseDays,
+    extendCourseDay: extendCourseDay,
     normalizeDay: normalizeDay,
     dayLabel: dayLabel,
     groupStopsByDay: groupStopsByDay,
