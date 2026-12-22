@@ -1847,6 +1847,110 @@
         eq(calc.rateSummary("", calc.sanitizeRates(null)), "¥100 920원", "기본 배지");
         eq(calc.rateSummary("korea", { KRW: 1 }), "원화 장부", "국내 배지");
       }
+    },
+
+    /* ================= v13: 일부만 나눈 지출이 있을 때 개인별 부담액 안내 ================= */
+    {
+      name: "[부분정산] 일부만 나눈 지출이 있으면 1인당 평균 대신 실제 부담액 범위를 안내한다",
+      run: function (calc) {
+        /* 라멘 12,000원(3명 전원) + 카페 8,000원(나·친구 1만) */
+        var s = calc.buildSettlement(
+          ["나", "친구 1", "친구 2"],
+          [
+            { id: "1", title: "라멘", amount: 12000, currency: "KRW", payer: "나" },
+            { id: "2", title: "카페", amount: 8000, currency: "KRW", payer: "나", participants: ["나", "친구 1"] }
+          ],
+          calc.DEFAULT_RATES
+        );
+        eq(s.total, 20000, "총액");
+        eq(s.partial, true, "일부만 나눈 지출 포함");
+        eq(s.burdenMin, 4000, "최소 부담액");
+        eq(s.burdenMax, 8000, "최대 부담액");
+        var burdenSum = 0;
+        s.balances.forEach(function (b) {
+          burdenSum += b.burden;
+        });
+        eq(burdenSum, s.total, "부담액 합계 = 총액");
+
+        var amounts = {};
+        s.transfers.forEach(function (t) {
+          amounts[t.from] = t.amount;
+          eq(t.to, "나", "받는 사람");
+        });
+        eq(s.transfers.length, 2, "송금 2건");
+        eq(amounts["친구 1"], 8000, "친구 1 송금액");
+        eq(amounts["친구 2"], 4000, "친구 2 송금액");
+
+        var detail = calc.buildShareText(s, { dateLabel: "12/22", settled: {} });
+        ok(detail.indexOf("1인 4,000~8,000원 (일부만 나눈 지출 포함)") !== -1, "상세 공유 문구에 실제 부담 범위");
+        eq(detail.indexOf("6,666"), -1, "1인당 평균 금액이 남지 않는다");
+        eq(detail.indexOf("전원 기준"), -1, "전원 기준 문구 없음");
+
+        var brief = calc.buildShareBrief(s, { dateLabel: "12/22" });
+        ok(brief.indexOf("1인 4,000~8,000원 (일부만 나눈 지출 포함)") !== -1, "요약 공유 문구에도 부담 범위");
+        eq(brief.indexOf("6,666"), -1, "요약 문구에 평균 없음");
+
+        var model = calc.buildSettlementImage(s, { tripName: "부산" });
+        ok(model.subline.indexOf("1인 4,000~8,000원 (일부만 나눈 지출 포함)") !== -1, "이미지 문구에도 부담 범위");
+        eq(model.subline.indexOf("6,666"), -1, "이미지 문구에 평균 없음");
+
+        var csv = calc.buildCsv(s, { tripName: "부산", dateLabel: "12/22", settled: {} });
+        ok(csv.indexOf("1인당(원),4000~8000 (일부만 나눈 지출 포함)") !== -1, "CSV에도 부담 범위");
+        eq(csv.indexOf("6666"), -1, "CSV에 평균 없음");
+      }
+    },
+    {
+      name: "[부분정산] 부담액이 같으면 단일 금액, 전원 정산은 기존 1인당·1원 안내 그대로",
+      run: function (calc) {
+        /* 서로 다른 두 명끼리 나눈 지출 3건 → 세 사람 부담액이 모두 10,000원으로 같아진다 */
+        var equal = calc.buildSettlement(
+          ["가", "나", "다"],
+          [
+            { id: "1", title: "첫째 날", amount: 10000, currency: "KRW", payer: "가", participants: ["가", "나"] },
+            { id: "2", title: "둘째 날", amount: 10000, currency: "KRW", payer: "가", participants: ["나", "다"] },
+            { id: "3", title: "셋째 날", amount: 10000, currency: "KRW", payer: "가", participants: ["가", "다"] }
+          ],
+          calc.DEFAULT_RATES
+        );
+        eq(equal.partial, true, "일부만 나눈 지출");
+        eq(equal.burdenMin, 10000, "최소 부담");
+        eq(equal.burdenMax, 10000, "최대 부담");
+        ok(
+          calc.buildShareText(equal, {}).indexOf("1인 10,000원 (일부만 나눈 지출 포함)") !== -1,
+          "부담액이 같으면 단일 금액"
+        );
+
+        /* 10,000원을 4명 중 3명만 나누면 1원 단수가 생긴다 — 반올림·보정 뒤에도 부담액 합계는 총액 */
+        var rounded = calc.buildSettlement(
+          ["가", "나", "다", "라"],
+          [{ id: "1", title: "간식", amount: 10000, currency: "KRW", payer: "가", participants: ["가", "나", "다"] }],
+          calc.DEFAULT_RATES
+        );
+        eq(rounded.partial, true, "일부 참여");
+        eq(rounded.burdenMin, 0, "안 낸 사람 부담 0");
+        eq(rounded.burdenMax, 3334, "1원 보정된 최대 부담");
+        var roundedSum = 0;
+        rounded.balances.forEach(function (b) {
+          roundedSum += b.burden;
+        });
+        eq(roundedSum, rounded.total, "부담액 합계 = 총액");
+
+        /* 전원이 나눈 10,001원(3명)은 기존처럼 평균과 1원 단수 안내를 쓴다 */
+        var full = calc.buildSettlement(
+          ["가", "나", "다"],
+          [{ id: "1", title: "숙소", amount: 10001, currency: "KRW", payer: "가" }],
+          calc.DEFAULT_RATES
+        );
+        eq(full.partial, false, "전원 참여");
+        eq(full.perPersonRemainder, 2, "1원 단수 그대로");
+        var fullText = calc.buildShareText(full, {});
+        ok(
+          fullText.indexOf("1인 " + calc.moneyRange(full.perPerson, full.perPersonMax)) !== -1,
+          "전원 정산은 기존 1인당·단수 표기"
+        );
+        eq(fullText.indexOf("일부만 나눈 지출 포함"), -1, "부분 정산 문구 없음");
+        ok(calc.buildCsv(full, {}).indexOf("1인당(원),3333") !== -1, "전원 정산 CSV는 기존 1인당 숫자");
+      }
     }
   ];
 

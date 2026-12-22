@@ -1560,6 +1560,19 @@
   }
 
   /**
+   * 공유 문구(상세·요약)·정산표 이미지에 쓰는 1인 부담 안내.
+   * - 전원이 나눈 지출만 있으면: 총액 ÷ 인원 평균과 1원 단수 폭(moneyRange(perPerson, perPersonMax)).
+   * - 일부만 나눈 지출이 있으면: 실제 개인별 부담액의 최소~최대(burdenMin~burdenMax).
+   *   최소와 최대가 같으면 moneyRange가 단일 금액으로 보여 준다.
+   */
+  function perPersonSummary(s) {
+    if (s && s.partial) {
+      return "1인 " + moneyRange(s.burdenMin, s.burdenMax) + " (일부만 나눈 지출 포함)";
+    }
+    return "1인 " + moneyRange(s.perPerson, s.perPersonMax);
+  }
+
+  /**
    * 지출 금액 입력 검증. 화면은 이 결과의 문구를 그대로 안내 토스트로 띄운다.
    * 0원·음수도 "무반응"이 아니라 이유를 알려 줘야 하므로 code로 갈라 둔다.
    */
@@ -1707,6 +1720,17 @@
       diffs[biggest].value -= drift;
     }
 
+    /* 실제 개인별 부담액 — 송금액과 1원까지 맞도록 반올림·보정된 차액에서 역산한다.
+       (부담액 = 결제한 돈 − 받을 돈/보낼 돈의 차액, 합계는 총액과 같다)
+       일부만 나눈 지출이 있으면 1인당 평균 대신 이 최소~최대를 안내한다. */
+    var burdenValues = diffs.map(function (d, idx) {
+      var burden = Math.round(paidMap[d.name]) - d.value;
+      if (balances[idx]) balances[idx].burden = burden;
+      return burden;
+    });
+    var burdenMin = burdenValues.length ? Math.min.apply(null, burdenValues) : 0;
+    var burdenMax = burdenValues.length ? Math.max.apply(null, burdenValues) : 0;
+
     var debtors = diffs
       .filter(function (d) {
         return d.value < 0;
@@ -1759,6 +1783,8 @@
       perPerson: perShare.perPerson,
       perPersonMax: perShare.perPersonMax,
       perPersonRemainder: perShare.remainder,
+      burdenMin: burdenMin,
+      burdenMax: burdenMax,
       partial: partial,
       balances: balances,
       transfers: transfers,
@@ -1895,10 +1921,7 @@
       return lines.join("\n");
     }
 
-    lines.push(
-      "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " + moneyRange(s.perPerson, s.perPersonMax) +
-        (s.partial ? " (일부만 나눈 지출 포함)" : "")
-    );
+    lines.push("총 " + formatWon(s.total) + " · " + s.members.length + "명 · " + perPersonSummary(s));
 
     if (s.transfers && s.transfers.length) {
       lines.push("💸 보낼 돈");
@@ -1931,10 +1954,7 @@
     var lines = [head];
 
     if (s.count) {
-      lines.push(
-        "총 " + formatWon(s.total) + " · " + s.members.length + "명 · 1인 " +
-          moneyRange(s.perPerson, s.perPersonMax) + (s.partial ? " (일부만 나눈 지출 포함)" : "")
-      );
+      lines.push("총 " + formatWon(s.total) + " · " + s.members.length + "명 · " + perPersonSummary(s));
     } else {
       lines.push("아직 적은 지출이 없어요.");
     }
@@ -2008,8 +2028,7 @@
       title: "트립킷 정산",
       headline: s.count ? "총 " + formatWon(s.total) : "지출 없음",
       subline: s.count
-        ? s.members.length + "명 · 1인 " + moneyRange(s.perPerson, s.perPersonMax) +
-          (s.partial ? " (일부만 나눈 지출 포함)" : "")
+        ? s.members.length + "명 · " + perPersonSummary(s)
         : "지출을 적으면 여기에 정산표가 만들어져요",
       rateText: s.count ? rateLine(s.rates, usedCurrencies(s)) : "",
       transfers: s.transfers.map(function (t) {
@@ -2101,7 +2120,13 @@
     }
     rows.push(csvRow(["환율", rateText]));
     rows.push(csvRow(["총 지출액(원)", csvNumber(s.total)]));
-    rows.push(csvRow(["1인당(원)", csvNumber(s.perPerson) + (s.partial ? " (일부만 나눈 지출 포함)" : "")]));
+    if (s.partial) {
+      rows.push(
+        csvRow(["1인당(원)", csvNumber(s.burdenMin) + "~" + csvNumber(s.burdenMax) + " (일부만 나눈 지출 포함)"])
+      );
+    } else {
+      rows.push(csvRow(["1인당(원)", csvNumber(s.perPerson)]));
+    }
     rows.push("");
 
     rows.push(csvRow(["정산 요약"]));

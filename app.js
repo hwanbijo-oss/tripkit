@@ -917,18 +917,31 @@
     if (!s.count) {
       box.appendChild(el("p", "empty", "지출을 적으면 누가 누구에게 얼마 보낼지 바로 계산해요."));
     } else {
+      var partial = !!s.partial;
       var head = el("div", "settle-row");
-      head.appendChild(el("span", "settle-k", "1인당"));
+      head.appendChild(el("span", "settle-k", partial ? "개인 부담" : "1인당"));
       head.appendChild(
         el(
           "span",
           "mono",
-          Calc.moneyRange(s.perPerson, s.perPersonMax) + " · " + s.members.length + "명" +
-            (s.partial ? " (전원 기준)" : "")
+          (partial ? Calc.moneyRange(s.burdenMin, s.burdenMax) : Calc.moneyRange(s.perPerson, s.perPersonMax)) +
+            " · " + s.members.length + "명"
         )
       );
       box.appendChild(head);
-      if (s.perPersonRemainder > 0) {
+      if (partial) {
+        /* 일부만 나눈 지출이 섞여 있으면 1인당 평균은 실제 부담액과 다르므로,
+           사람마다 실제로 내는 부담액의 최소~최대를 보여 주고 1원 단수 안내는 쓰지 않는다. */
+        box.appendChild(
+          el(
+            "p",
+            "empty",
+            s.burdenMax > s.burdenMin
+              ? "일부만 나눈 지출이 있어 사람마다 부담액이 달라요. 부담액 합계는 총액과 같아요."
+              : "일부만 나눈 지출이 있지만 사람마다 부담액은 같아요. 부담액 합계는 총액과 같아요."
+          )
+        );
+      } else if (s.perPersonRemainder > 0) {
         box.appendChild(
           el(
             "p",
