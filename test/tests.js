@@ -2054,6 +2054,143 @@
         eq(reset.extraDays["osaka|food"], undefined, "기본으로 되돌리면 더 추가한 일차도 지운다");
         eq(reset.changed, true, "바뀜");
       }
+    },
+
+    /* ================= v15: 빈 추가 일차 삭제 ================= */
+    {
+      name: "[코스] ‘＋ Day 추가’로 늘린 빈 일차만 지울 수 있고, 지우면 일차 수·저장이 줄어든다",
+      run: function (calc) {
+        var ext = calc.extendCourseDay({}, "osaka", "food");
+        var state = { extraDays: ext.map, customStops: {}, stopEdits: {}, stopHidden: {} };
+
+        /* 기본 일차(도시 기간 안)는 비어 있어도 지울 수 없다 */
+        eq(calc.isRemovableCourseDay("osaka", "food", 1, state), false, "기본 Day 1은 못 지움");
+        eq(calc.isRemovableCourseDay("osaka", "food", 3, state), false, "기본 Day 3은 못 지움");
+        eq(calc.removeCourseDay("osaka", "food", 2, state).reason, "builtin-day", "기본 일차 이유");
+        eq(calc.removeCourseDay("osaka", "food", 2, state).ok, false, "기본 일차 삭제 거부");
+
+        /* 추가한 빈 Day 4는 지울 수 있고 extraDays에서 빠진다 */
+        eq(calc.isRemovableCourseDay("osaka", "food", 4, state), true, "빈 Day 4는 지울 수 있음");
+        eq(calc.isRemovableCourseDay("osaka", "photo", 4, state), false, "다른 스타일은 그대로");
+        eq(calc.isRemovableCourseDay("없는도시", "food", 4, state), false, "없는 도시는 거부");
+        var removed = calc.removeCourseDay("osaka", "food", 4, state);
+        eq(removed.ok, true, "빈 Day 4 삭제");
+        eq(removed.moved, false, "뒤 일차 없음");
+        eq(removed.count, 3, "일차 수 3");
+        eq(removed.extraDays["osaka|food"], undefined, "extraDays에서 빠짐");
+        eq(calc.courseDays("osaka", "food", { extraDays: removed.extraDays }), 3, "다시 Day 1~3");
+        eq(calc.courseHasCustom("osaka", "food", { extraDays: removed.extraDays }), false, "되돌릴 것 없음");
+        eq(Object.keys(ext.map).length, 1, "원래 지도는 그대로(되돌리기용)");
+        eq(ext.map["osaka|food"], 4, "원래 지도 값 유지");
+
+        /* 다시 붙이면 같은 Day 4로 돌아온다(되돌리기와 같은 결과) */
+        var again = calc.extendCourseDay(removed.extraDays, "osaka", "food");
+        eq(again.day, 4, "다시 Day 4");
+        eq(calc.courseDays("osaka", "food", { extraDays: again.map }), 4, "되돌린 뒤 Day 4까지");
+
+        /* 3박 4일 뉴욕은 Day 4가 기본 일차라 지울 수 없고, 더한 Day 5는 지울 수 있다 */
+        var nyExt = calc.extendCourseDay({}, "newyork", "food");
+        eq(nyExt.day, 5, "뉴욕 Day 5 추가");
+        var nyState = { extraDays: nyExt.map, customStops: {}, stopEdits: {}, stopHidden: {} };
+        eq(calc.cityDayCount("newyork"), 4, "뉴욕 기본 4일");
+        eq(calc.isRemovableCourseDay("newyork", "food", 4, nyState), false, "뉴욕 Day 4는 기본 일차");
+        eq(calc.isRemovableCourseDay("newyork", "food", 5, nyState), true, "뉴욕 Day 5는 추가 일차");
+        eq(calc.removeCourseDay("newyork", "food", 5, nyState).extraDays["newyork|food"], undefined, "Day 5만 빠지고 원래 4일");
+        eq(calc.courseDays("newyork", "food", { extraDays: calc.removeCourseDay("newyork", "food", 5, nyState).extraDays }), 4, "뉴욕 일차 수 4");
+
+        /* 기본 일차의 일정을 모두 빼도(숨김·삭제) 기본 일차는 지울 수 없다 */
+        var hidden = {};
+        calc.courseStopView("osaka", "food", {}).forEach(function (stop) {
+          if (stop.day === 3) hidden[stop.key] = true;
+        });
+        eq(calc.isRemovableCourseDay("osaka", "food", 3, { extraDays: ext.map, stopHidden: hidden }), false, "기본 Day 3은 비어도 유지");
+
+        /* 일정이 있는 추가 일차는 지울 수 없다 */
+        var stop4 = calc.addCustomStop({}, "osaka", "food", { t: "10:00", n: "4일차 시장", day: 4 }, { seed: "o4" });
+        var withStop = { extraDays: ext.map, customStops: stop4.map, stopEdits: {}, stopHidden: {} };
+        eq(calc.isRemovableCourseDay("osaka", "food", 4, withStop), false, "일정 있는 Day 4는 못 지움");
+        var blocked = calc.removeCourseDay("osaka", "food", 4, withStop);
+        eq(blocked.ok, false, "삭제 거부");
+        eq(blocked.reason, "not-empty", "이유: 일정 있음");
+        eq(blocked.extraDays["osaka|food"], 4, "거부되면 extraDays 그대로");
+
+        /* 저장·복원 호환 — extraDays와 필터가 JSON 왕복을 견딘다 */
+        var trip = calc.makeTrip({ legacy: { course: { city: "osaka", style: "food", day: 4, extraDays: ext.map } } });
+        var restored = calc.normalizeTrip(JSON.parse(JSON.stringify(trip)));
+        eq(restored.course.extraDays["osaka|food"], 4, "저장본에 추가 일차 유지");
+        var afterDelete = calc.normalizeTrip({
+          trips: [
+            {
+              id: trip.id,
+              name: trip.name,
+              expenses: trip.expenses,
+              course: { city: "osaka", style: "food", day: 0, extraDays: removed.extraDays },
+              customStops: removed.customStops,
+              stopEdits: removed.stopEdits,
+              stopHidden: trip.stopHidden,
+              stops: trip.stops,
+              checks: trip.checks,
+              customChecks: trip.customChecks
+            }
+          ],
+          activeId: trip.id
+        });
+        eq(afterDelete.course.extraDays["osaka|food"], undefined, "삭제 결과가 새로고침에도 남는다");
+        eq(calc.courseDays("osaka", "food", { extraDays: afterDelete.course.extraDays }), 3, "삭제 뒤 일차 수 3");
+      }
+    },
+    {
+      name: "[코스] 가운데 빈 추가 일차를 지우면 뒤 일차의 일정·수정이 한 칸씩 당겨진다",
+      run: function (calc) {
+        /* 오사카(2박 3일)에 Day 4·Day 5를 붙이고 Day 5에 일정·기본 일정 수정을 둔 뒤 Day 4를 지운다 */
+        var ext1 = calc.extendCourseDay({}, "osaka", "food");
+        var ext2 = calc.extendCourseDay(ext1.map, "osaka", "food");
+        eq(ext2.map["osaka|food"], 5, "Day 5까지");
+        var stop5 = calc.addCustomStop({}, "osaka", "food", { t: "19:00", n: "5일차 야경", day: 5 }, { seed: "o5" });
+        eq(stop5.ok, true, "Day 5 직접 일정 추가");
+        var edits = { "osaka|food|0": { t: "09:00", n: "고친 첫 일정", d: "", day: 5 } };
+        var middle = {
+          extraDays: ext2.map,
+          customStops: stop5.map,
+          stopEdits: edits,
+          stopHidden: {}
+        };
+        eq(calc.isRemovableCourseDay("osaka", "food", 4, middle), true, "가운데 빈 Day 4도 지울 수 있음");
+        eq(calc.isRemovableCourseDay("osaka", "food", 5, middle), false, "일정 있는 Day 5는 못 지움");
+
+        var shifted = calc.removeCourseDay("osaka", "food", 4, middle);
+        eq(shifted.ok, true, "Day 4 삭제");
+        eq(shifted.moved, true, "뒤 일차를 당김");
+        eq(shifted.count, 4, "일차 수 4");
+        eq(shifted.extraDays["osaka|food"], 4, "extraDays 4");
+        eq(shifted.customStops["osaka|food"][0].day, 4, "직접 일정이 Day 4로");
+        eq(shifted.stopEdits["osaka|food|0"].day, 4, "기본 일정 수정도 Day 4로");
+        eq(calc.courseDays("osaka", "food", {
+          extraDays: shifted.extraDays,
+          customStops: shifted.customStops,
+          stopEdits: shifted.stopEdits
+        }), 4, "당김 뒤 일차 수 4");
+        var view = calc.courseStopView("osaka", "food", { customStops: shifted.customStops, stopEdits: shifted.stopEdits });
+        ok(view.some(function (stop) { return stop.n === "5일차 야경" && stop.day === 4; }), "일정이 Day 4에 보임");
+        ok(view.some(function (stop) { return stop.n === "고친 첫 일정" && stop.day === 4; }), "수정 일정도 Day 4에 보임");
+        eq(calc.isRemovableCourseDay("osaka", "food", 4, {
+          extraDays: shifted.extraDays,
+          customStops: shifted.customStops,
+          stopEdits: shifted.stopEdits
+        }), false, "당겨진 Day 4는 일정이 있어 못 지움");
+
+        /* 원래 지도는 건드리지 않는다(되돌리기 스냅샷 유지) */
+        eq(ext2.map["osaka|food"], 5, "원래 extraDays 유지");
+        eq(stop5.map["osaka|food"][0].day, 5, "원래 일정 일차 유지");
+        eq(edits["osaka|food|0"].day, 5, "원래 수정 일차 유지");
+
+        /* 최대 일차(10)에서도 지우면 9로 줄고, 다시 붙이면 10 */
+        var maxState = { extraDays: { "osaka|food": calc.MAX_COURSE_DAYS } };
+        var maxRemoved = calc.removeCourseDay("osaka", "food", calc.MAX_COURSE_DAYS, maxState);
+        eq(maxRemoved.ok, true, "최대 일차 삭제");
+        eq(maxRemoved.extraDays["osaka|food"], 9, "9일로");
+        eq(calc.extendCourseDay(maxRemoved.extraDays, "osaka", "food").day, calc.MAX_COURSE_DAYS, "다시 10일");
+      }
     }
   ];
 

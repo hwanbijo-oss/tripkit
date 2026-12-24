@@ -702,6 +702,108 @@
     return { ok: true, map: next, day: count + 1 };
   }
 
+  /** ‘＋ Day 추가’로 늘린 빈 일차인지 — 기본 일차 수(도시 기간)보다 뒤이고, 그 날에 보여 줄 일정이 없어야 한다. */
+  function isRemovableCourseDay(cityId, styleId, day, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    if (!cityById(cityId)) return false;
+    var styleOk = COURSE_STYLES.some(function (style) {
+      return style.id === styleId;
+    });
+    if (!styleOk) return false;
+    var target = Math.round(Number(day));
+    if (!isFinite(target) || target < 1 || target > MAX_COURSE_DAYS) return false;
+    if (target <= cityDayCount(cityId)) return false;
+    var count = courseDays(cityId, styleId, {
+      customStops: opts.customStops,
+      stopEdits: opts.stopEdits,
+      stopHidden: opts.stopHidden,
+      extraDays: opts.extraDays
+    });
+    if (target > count) return false;
+    var stops = courseStopView(cityId, styleId, {
+      customStops: opts.customStops,
+      stopEdits: opts.stopEdits,
+      stopHidden: opts.stopHidden
+    });
+    return !stops.some(function (stop) {
+      return normalizeDay(stop.day) === target;
+    });
+  }
+
+  /** 빈 추가 일차를 지운다 — 뒤 일차에 있는 일정·수정은 한 칸씩 앞으로 당기고, 더 추가한 일차 수도 줄인다.
+      { ok, extraDays, customStops, stopEdits, day, moved, count, reason } */
+  function removeCourseDay(cityId, styleId, day, options) {
+    var opts = options && typeof options === "object" ? options : {};
+    var extraDays = normalizeCourseDays(opts.extraDays);
+    var customStops = normalizeCustomStops(opts.customStops);
+    var stopEdits = normalizeStopEdits(opts.stopEdits);
+    var stopHidden = opts.stopHidden;
+    var target = Math.round(Number(day));
+    var failed = {
+      ok: false,
+      extraDays: extraDays,
+      customStops: customStops,
+      stopEdits: stopEdits,
+      day: target,
+      moved: false,
+      count: 0,
+      reason: ""
+    };
+    if (!isRemovableCourseDay(cityId, styleId, target, {
+      customStops: customStops,
+      stopEdits: stopEdits,
+      stopHidden: stopHidden,
+      extraDays: extraDays
+    })) {
+      failed.reason = target <= cityDayCount(cityId) ? "builtin-day" : "not-empty";
+      return failed;
+    }
+
+    var key = courseKey(cityId, styleId);
+    var count = courseDays(cityId, styleId, {
+      customStops: customStops,
+      stopEdits: stopEdits,
+      stopHidden: stopHidden,
+      extraDays: extraDays
+    });
+    var moved = false;
+    var list = customStops[key];
+    if (list && list.length) {
+      customStops[key] = list.map(function (item) {
+        if (item.day > target) {
+          moved = true;
+          return { id: item.id, t: item.t, n: item.n, d: item.d, day: item.day - 1 };
+        }
+        return item;
+      });
+    }
+    var prefix = key + "|";
+    Object.keys(stopEdits).forEach(function (editKey) {
+      if (editKey.indexOf(prefix) !== 0) return;
+      var edit = stopEdits[editKey];
+      if (edit.day > target) {
+        stopEdits[editKey] = { t: edit.t, n: edit.n, d: edit.d, day: edit.day - 1 };
+        moved = true;
+      }
+    });
+
+    var base = cityDayCount(cityId);
+    var nextCount = count - 1;
+    if (nextCount > base) extraDays[key] = nextCount;
+    else delete extraDays[key];
+
+    return {
+      ok: true,
+      extraDays: extraDays,
+      customStops: customStops,
+      stopEdits: stopEdits,
+      day: target,
+      moved: moved,
+      count: nextCount,
+      reason: ""
+    };
+  }
+
   /** 일차 번호를 1~MAX_COURSE_DAYS 안으로 맞춘다. 비었거나 이상한 값은 Day 1. */
   function normalizeDay(value) {
     if (value === undefined || value === null || value === "") return 1;
@@ -2562,6 +2664,8 @@
     normalizeCourseDays: normalizeCourseDays,
     courseDays: courseDays,
     extendCourseDay: extendCourseDay,
+    isRemovableCourseDay: isRemovableCourseDay,
+    removeCourseDay: removeCourseDay,
     normalizeDay: normalizeDay,
     dayLabel: dayLabel,
     groupStopsByDay: groupStopsByDay,

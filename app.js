@@ -1949,6 +1949,58 @@
     toast(Calc.dayLabel(result.day) + " 칸을 추가했어요. 일정을 넣어 보세요.");
   }
 
+  /** ‘＋ Day 추가’로 늘린 빈 일차를 지우고, 실수하면 되돌릴 수 있게 토스트를 띄운다. */
+  function deleteCourseDay(day) {
+    if (!tapAllowed("delday") || !tapAllowed("delday:" + day)) return;
+    var city = Calc.cityById(state.course.city) || CITIES[0];
+    var styleId = state.course.style;
+    var tripId = currentTrip().id;
+    var before = {
+      extraDays: state.course.extraDays,
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      day: state.course.day
+    };
+    var result = Calc.removeCourseDay(city.id, styleId, day, {
+      extraDays: state.course.extraDays,
+      customStops: state.customStops,
+      stopEdits: state.stopEdits,
+      stopHidden: state.stopHidden
+    });
+    if (!result.ok) {
+      toast(
+        result.reason === "builtin-day"
+          ? "기본 일차는 지울 수 없어요. 일정만 비울 수 있어요."
+          : Calc.dayLabel(day) + "에는 일정이 있어 지울 수 없어요. 일정을 먼저 지워 주세요."
+      );
+      return;
+    }
+    state.course.extraDays = result.extraDays;
+    state.customStops = result.customStops;
+    state.stopEdits = result.stopEdits;
+    if (state.course.day === result.day) state.course.day = 0;
+    else if (state.course.day > result.day) state.course.day = state.course.day - 1;
+    editingStopKey = "";
+    saveLedger();
+    renderDaySelect(state.course.day || 1);
+    renderCourse();
+    toast(Calc.dayLabel(result.day) + " 빈 일차를 지웠어요", {
+      actionLabel: "↩︎ 되돌리기",
+      duration: 6000,
+      action: function () {
+        if (currentTrip().id !== tripId) return;
+        state.course.extraDays = before.extraDays;
+        state.customStops = before.customStops;
+        state.stopEdits = before.stopEdits;
+        state.course.day = before.day;
+        saveLedger();
+        renderDaySelect(state.course.day || 1);
+        renderCourse();
+        toast(Calc.dayLabel(result.day) + " 빈 일차를 되돌렸어요");
+      }
+    });
+  }
+
   /** 빈 일차에서 바로 일정을 적을 수 있게 추가 칸을 열고 그 일차로 맞춘다. */
   function openStopAdd(day) {
     var details = $("stopAdd");
@@ -2056,17 +2108,28 @@
     return li;
   }
 
-  /* 일정이 없는 일차에 바로 추가할 수 있는 줄 */
-  function emptyDayRow(day) {
+  /* 일정이 없는 일차에 바로 추가할 수 있는 줄. ‘＋ Day 추가’로 늘린 빈 일차면 지우기 버튼도 함께 둔다. */
+  function emptyDayRow(day, removable) {
     var li = document.createElement("li");
     li.className = "day-empty";
-    li.appendChild(el("span", null, Calc.dayLabel(day) + "에 아직 일정이 없어요."));
+    li.appendChild(el("span", "day-empty-msg", Calc.dayLabel(day) + "에 아직 일정이 없어요."));
+    var acts = el("span", "day-empty-acts");
     var btn = el("button", "btn ghost sm", "＋ " + Calc.dayLabel(day) + " 일정 추가");
     btn.type = "button";
     btn.addEventListener("click", function () {
       openStopAdd(day);
     });
-    li.appendChild(btn);
+    acts.appendChild(btn);
+    if (removable) {
+      var del = el("button", "btn ghost sm day-del", Calc.dayLabel(day) + " 삭제");
+      del.type = "button";
+      del.setAttribute("aria-label", Calc.dayLabel(day) + " 빈 일차 삭제");
+      del.addEventListener("click", function () {
+        deleteCourseDay(day);
+      });
+      acts.appendChild(del);
+    }
+    li.appendChild(acts);
     return li;
   }
 
@@ -2133,7 +2196,15 @@
     }
     groups.forEach(function (group) {
       list.appendChild(dayHeadRow(group));
-      if (!group.stops.length) list.appendChild(emptyDayRow(group.day));
+      if (!group.stops.length) {
+        var removable = Calc.isRemovableCourseDay(city.id, styleId, group.day, {
+          customStops: state.customStops,
+          stopEdits: state.stopEdits,
+          stopHidden: state.stopHidden,
+          extraDays: state.course.extraDays
+        });
+        list.appendChild(emptyDayRow(group.day, removable));
+      }
       group.stops.forEach(function (stop) {
         if (editingStopKey === stop.key) list.appendChild(stopEditor(stop));
         else list.appendChild(stopRow(stop, city));
